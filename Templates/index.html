@@ -1,0 +1,1763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StudyBuddy – AI Study Companion</title>
+    <meta name="description" content="StudyBuddy: Your AI-powered study companion. Chat with PDFs, manage your timetable, get smart subject recommendations.">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #6c63ff;
+            --primary-dark: #564fd1;
+            --secondary: #f093fb;
+            --accent: #4facfe;
+            --success: #00d084;
+            --warning: #ffd166;
+            --danger: #ef476f;
+            --bg: #0f0e17;
+            --bg2: #1a1825;
+            --bg3: #22203a;
+            --card: rgba(255,255,255,0.04);
+            --card-border: rgba(255,255,255,0.09);
+            --text: #e8e6f0;
+            --text-muted: #9692b0;
+            --radius: 16px;
+            --shadow: 0 8px 32px rgba(0,0,0,0.35);
+        }
+
+        * { margin:0; padding:0; box-sizing:border-box; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ── Ambient background blobs ── */
+        body::before, body::after {
+            content:'';
+            position:fixed;
+            border-radius:50%;
+            filter:blur(120px);
+            z-index:0;
+            pointer-events:none;
+        }
+        body::before {
+            width:600px; height:600px;
+            background: radial-gradient(circle, rgba(108,99,255,0.15), transparent 70%);
+            top:-200px; left:-200px;
+        }
+        body::after {
+            width:500px; height:500px;
+            background: radial-gradient(circle, rgba(240,147,251,0.12), transparent 70%);
+            bottom:-150px; right:-150px;
+        }
+
+        /* ── App Shell ── */
+        .app-shell {
+            position:relative; z-index:1;
+            max-width:1280px;
+            margin:0 auto;
+            padding:20px;
+            min-height:100vh;
+            display:flex;
+            flex-direction:column;
+            gap:24px;
+        }
+
+        /* ── Header ── */
+        .header {
+            display:flex;
+            align-items:center;
+            justify-content:space-between;
+            padding:20px 28px;
+            background: var(--card);
+            border: 1px solid var(--card-border);
+            border-radius: var(--radius);
+            backdrop-filter:blur(20px);
+        }
+        .logo {
+            display:flex;
+            align-items:center;
+            gap:14px;
+        }
+        .logo-icon {
+            width:44px; height:44px;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            border-radius:12px;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            font-size:1.2rem;
+            color:#fff;
+            box-shadow: 0 4px 16px rgba(108,99,255,0.4);
+        }
+        .logo h1 {
+            font-size:1.5rem;
+            font-weight:800;
+            background: linear-gradient(135deg, #fff 40%, var(--secondary));
+            -webkit-background-clip:text;
+            -webkit-text-fill-color:transparent;
+            background-clip:text;
+        }
+        .logo span {
+            font-size:0.75rem;
+            color:var(--text-muted);
+            font-weight:400;
+            display:block;
+            margin-top:2px;
+            -webkit-text-fill-color: var(--text-muted);
+        }
+
+        /* recommendation badge in header */
+        .header-rec {
+            display:flex;
+            align-items:center;
+            gap:10px;
+            background: rgba(108,99,255,0.15);
+            border:1px solid rgba(108,99,255,0.3);
+            border-radius:40px;
+            padding:8px 18px;
+            cursor:pointer;
+            transition:all 0.3s;
+            font-size:0.85rem;
+            color:var(--text);
+        }
+        .header-rec:hover {
+            background: rgba(108,99,255,0.28);
+            transform:translateY(-1px);
+        }
+        .rec-dot {
+            width:8px; height:8px;
+            background:var(--success);
+            border-radius:50%;
+            animation: recPulse 2s infinite;
+        }
+        @keyframes recPulse {
+            0%,100% { box-shadow: 0 0 0 0 rgba(0,208,132,0.5); }
+            50%      { box-shadow: 0 0 0 6px rgba(0,208,132,0); }
+        }
+
+        /* ── Tab Nav ── */
+        .tab-nav {
+            display:flex;
+            gap:4px;
+            padding:6px;
+            background: var(--card);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            backdrop-filter:blur(12px);
+            overflow-x:auto;
+        }
+        .tab-btn {
+            flex:1;
+            min-width:120px;
+            padding:12px 20px;
+            border:none;
+            background:transparent;
+            color:var(--text-muted);
+            font-family:'Inter',sans-serif;
+            font-size:0.88rem;
+            font-weight:500;
+            border-radius:10px;
+            cursor:pointer;
+            transition:all 0.3s;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            gap:8px;
+            white-space:nowrap;
+        }
+        .tab-btn:hover { color:var(--text); background:rgba(255,255,255,0.05); }
+        .tab-btn.active {
+            background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+            color:#fff;
+            box-shadow: 0 4px 16px rgba(108,99,255,0.4);
+        }
+
+        /* ── Tab Panels ── */
+        .tab-panel { display:none; }
+        .tab-panel.active { display:block; animation: fadeIn 0.35s ease; }
+        @keyframes fadeIn { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+
+        /* ── Main Grid (2 columns) ── */
+        .two-col {
+            display:grid;
+            grid-template-columns:1fr 360px;
+            gap:20px;
+        }
+        @media(max-width:900px) { .two-col { grid-template-columns:1fr; } }
+
+        /* ── Cards ── */
+        .card {
+            background: var(--card);
+            border: 1px solid var(--card-border);
+            border-radius: var(--radius);
+            backdrop-filter:blur(20px);
+            padding:24px;
+            position:relative;
+            overflow:hidden;
+        }
+        .card-accent-line {
+            position:absolute;
+            top:0; left:0; right:0;
+            height:3px;
+            background: linear-gradient(90deg, var(--primary), var(--secondary));
+        }
+        .card-title {
+            font-size:1rem;
+            font-weight:600;
+            color:var(--text);
+            display:flex;
+            align-items:center;
+            gap:10px;
+            margin-bottom:20px;
+        }
+        .card-title i {
+            width:32px; height:32px;
+            display:flex; align-items:center; justify-content:center;
+            border-radius:8px;
+            font-size:0.85rem;
+            color:#fff;
+        }
+        .icon-purple { background: linear-gradient(135deg, #6c63ff, #9b59b6); }
+        .icon-pink   { background: linear-gradient(135deg, #f093fb, #f5576c); }
+        .icon-blue   { background: linear-gradient(135deg, #4facfe, #00f2fe); }
+        .icon-green  { background: linear-gradient(135deg, #00d084, #00b894); }
+        .icon-orange { background: linear-gradient(135deg, #ffd166, #f4a261); }
+
+        /* ── Buttons ── */
+        .btn {
+            padding:11px 22px;
+            border:none;
+            border-radius:10px;
+            font-family:'Inter',sans-serif;
+            font-size:0.875rem;
+            font-weight:600;
+            cursor:pointer;
+            transition:all 0.3s;
+            display:inline-flex;
+            align-items:center;
+            gap:8px;
+            position:relative;
+            overflow:hidden;
+        }
+        .btn::after {
+            content:'';
+            position:absolute;
+            inset:0;
+            background:rgba(255,255,255,0);
+            transition:background 0.3s;
+        }
+        .btn:hover::after { background:rgba(255,255,255,0.08); }
+        .btn:active { transform:scale(.97); }
+        .btn-primary { background:linear-gradient(135deg,var(--primary),var(--primary-dark)); color:#fff; box-shadow:0 4px 16px rgba(108,99,255,0.35); }
+        .btn-secondary { background:linear-gradient(135deg,#f093fb,#f5576c); color:#fff; box-shadow:0 4px 16px rgba(240,147,251,0.3); }
+        .btn-blue  { background:linear-gradient(135deg,#4facfe,#00f2fe); color:#fff; box-shadow:0 4px 16px rgba(79,172,254,0.3); }
+        .btn-green { background:linear-gradient(135deg,#00d084,#00b894); color:#fff; box-shadow:0 4px 16px rgba(0,208,132,0.3); }
+        .btn-orange { background:linear-gradient(135deg,#ffd166,#f4a261); color:#1a1825; box-shadow:0 4px 16px rgba(255,209,102,0.3); }
+        .btn-ghost {
+            background:rgba(255,255,255,0.06);
+            border:1px solid var(--card-border);
+            color:var(--text);
+        }
+        .btn:disabled { opacity:.5; cursor:not-allowed; transform:none; }
+        .btn-sm { padding:8px 16px; font-size:0.8rem; border-radius:8px; }
+        .btn-full { width:100%; justify-content:center; }
+
+        /* ── CHAT PANEL ── */
+        .chat-messages {
+            height:420px;
+            overflow-y:auto;
+            padding:16px;
+            display:flex;
+            flex-direction:column;
+            gap:14px;
+            scroll-behavior:smooth;
+        }
+        .chat-messages::-webkit-scrollbar { width:4px; }
+        .chat-messages::-webkit-scrollbar-track { background:transparent; }
+        .chat-messages::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.15); border-radius:2px; }
+
+        .msg-row {
+            display:flex;
+            gap:10px;
+        }
+        .msg-row.user { flex-direction:row-reverse; }
+
+        .msg-avatar {
+            width:32px; height:32px;
+            border-radius:50%;
+            display:flex; align-items:center; justify-content:center;
+            font-size:0.8rem;
+            flex-shrink:0;
+            color:#fff;
+        }
+        .msg-row.user .msg-avatar { background:linear-gradient(135deg,var(--primary),var(--secondary)); }
+        .msg-row.ai .msg-avatar { background:linear-gradient(135deg,#1e1b4b,#312e81); border:1px solid rgba(108,99,255,0.3); }
+
+        .msg-bubble {
+            max-width:75%;
+            padding:12px 16px;
+            border-radius:16px;
+            font-size:0.9rem;
+            line-height:1.65;
+            white-space:pre-wrap;
+        }
+        .msg-row.user .msg-bubble {
+            background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+            color:#fff;
+            border-bottom-right-radius:4px;
+        }
+        .msg-row.ai .msg-bubble {
+            background: rgba(255,255,255,0.06);
+            border:1px solid var(--card-border);
+            color:var(--text);
+            border-bottom-left-radius:4px;
+        }
+        .msg-time {
+            font-size:0.7rem;
+            color:var(--text-muted);
+            margin-top:4px;
+            text-align:right;
+        }
+        .msg-row.ai .msg-time { text-align:left; }
+
+        .typing-indicator {
+            display:flex;
+            gap:5px;
+            align-items:center;
+            padding:4px 0;
+        }
+        .typing-indicator span {
+            width:7px; height:7px;
+            background:var(--text-muted);
+            border-radius:50%;
+            animation:bounce 1.2s infinite;
+        }
+        .typing-indicator span:nth-child(2) { animation-delay:.2s; }
+        .typing-indicator span:nth-child(3) { animation-delay:.4s; }
+        @keyframes bounce {
+            0%,80%,100% { transform:translateY(0); }
+            40% { transform:translateY(-8px); }
+        }
+
+        .chat-empty {
+            flex:1;
+            display:flex;
+            flex-direction:column;
+            align-items:center;
+            justify-content:center;
+            color:var(--text-muted);
+            gap:12px;
+            padding:40px 20px;
+        }
+        .chat-empty i { font-size:3rem; opacity:.4; }
+        .chat-empty p { font-size:0.9rem; }
+
+        .chat-input-area {
+            display:flex;
+            gap:10px;
+            margin-top:16px;
+            align-items:flex-end;
+        }
+        .chat-input-wrap {
+            flex:1;
+            position:relative;
+        }
+        .chat-input {
+            width:100%;
+            padding:13px 16px;
+            background: rgba(255,255,255,0.06);
+            border: 1px solid var(--card-border);
+            border-radius:12px;
+            color:var(--text);
+            font-family:'Inter',sans-serif;
+            font-size:0.9rem;
+            resize:none;
+            transition:border-color 0.3s;
+            outline:none;
+            min-height:46px;
+            max-height:120px;
+            overflow-y:auto;
+        }
+        .chat-input:focus { border-color:var(--primary); }
+        .chat-input::placeholder { color:var(--text-muted); }
+
+        /* PDF mode toggle */
+        .pdf-toggle-bar {
+            display:flex;
+            align-items:center;
+            gap:10px;
+            padding:10px 14px;
+            background:rgba(108,99,255,0.1);
+            border:1px solid rgba(108,99,255,0.25);
+            border-radius:10px;
+            margin-bottom:12px;
+            font-size:0.84rem;
+            color:var(--text-muted);
+        }
+        .pdf-toggle-bar .pdf-name {
+            flex:1;
+            white-space:nowrap;
+            overflow:hidden;
+            text-overflow:ellipsis;
+            color:var(--text);
+            font-weight:500;
+        }
+        .toggle-switch {
+            position:relative;
+            width:42px; height:22px;
+            cursor:pointer;
+        }
+        .toggle-switch input { display:none; }
+        .toggle-track {
+            position:absolute;
+            inset:0;
+            background:rgba(255,255,255,0.12);
+            border-radius:11px;
+            transition:background 0.3s;
+        }
+        .toggle-switch input:checked + .toggle-track { background:var(--primary); }
+        .toggle-thumb {
+            position:absolute;
+            top:3px; left:3px;
+            width:16px; height:16px;
+            background:#fff;
+            border-radius:50%;
+            transition:left 0.3s;
+        }
+        .toggle-switch input:checked ~ .toggle-thumb { left:23px; }
+        .toggle-label {
+            font-size:0.82rem;
+            color:var(--text-muted);
+            user-select:none;
+            cursor:pointer;
+        }
+        .pdf-mode-on .toggle-label { color:var(--primary); font-weight:600; }
+
+        /* ── DOCUMENT PANEL ── */
+        .upload-zone {
+            border: 2px dashed rgba(255,255,255,0.15);
+            border-radius:14px;
+            padding:36px 20px;
+            text-align:center;
+            transition:all 0.3s;
+            cursor:pointer;
+            background: rgba(255,255,255,0.02);
+        }
+        .upload-zone:hover,
+        .upload-zone.drag-over {
+            border-color:var(--primary);
+            background: rgba(108,99,255,0.08);
+        }
+        .upload-zone i { font-size:2.8rem; color:var(--text-muted); margin-bottom:12px; display:block; }
+        .upload-zone p { color:var(--text-muted); font-size:0.9rem; margin-bottom:14px; }
+        .upload-zone .file-name {
+            font-size:0.82rem;
+            color:var(--success);
+            margin-top:8px;
+            font-weight:500;
+        }
+
+        .extracted-text-box {
+            background: rgba(255,255,255,0.03);
+            border:1px solid var(--card-border);
+            border-radius:12px;
+            padding:18px;
+            min-height:200px;
+            max-height:340px;
+            overflow-y:auto;
+            font-size:0.85rem;
+            line-height:1.7;
+            color:var(--text);
+            white-space:pre-wrap;
+            margin-top:16px;
+        }
+        .extracted-text-box::-webkit-scrollbar { width:4px; }
+        .extracted-text-box::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.12); border-radius:2px; }
+
+        .doc-action-grid {
+            display:grid;
+            grid-template-columns:1fr 1fr;
+            gap:10px;
+            margin-top:16px;
+        }
+
+        /* ── TIMETABLE PANEL ── */
+        .timetable-wrap {
+            overflow-x:auto;
+        }
+        .timetable-grid {
+            min-width:700px;
+            border-collapse:separate;
+            border-spacing:4px;
+            width:100%;
+        }
+        .timetable-grid th {
+            padding:10px 14px;
+            font-size:0.8rem;
+            font-weight:600;
+            text-transform:uppercase;
+            letter-spacing:0.05em;
+            color:var(--text-muted);
+            text-align:center;
+            background:rgba(255,255,255,0.04);
+            border-radius:8px;
+        }
+        .timetable-grid td {
+            padding:0;
+            text-align:center;
+        }
+        .tt-cell {
+            width:100%;
+            min-height:46px;
+            padding:6px 8px;
+            background:rgba(255,255,255,0.03);
+            border:1px solid var(--card-border);
+            border-radius:8px;
+            color:var(--text-muted);
+            font-size:0.78rem;
+            font-family:'Inter',sans-serif;
+            cursor:pointer;
+            transition:all 0.25s;
+            resize:none;
+            outline:none;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            user-select:none;
+            word-break:break-word;
+        }
+        .tt-cell:focus { border-color:var(--primary); background:rgba(108,99,255,0.1); color:var(--text); }
+        .tt-cell.has-content { background:rgba(108,99,255,0.12); border-color:rgba(108,99,255,0.35); color:var(--text); }
+        .tt-cell.current-slot { background:rgba(0,208,132,0.15); border-color:rgba(0,208,132,0.5); color:var(--success); font-weight:600; }
+        .tt-time-col {
+            font-size:0.75rem;
+            color:var(--text-muted);
+            padding:6px 12px 6px 0;
+            text-align:right;
+            white-space:nowrap;
+            font-weight:500;
+        }
+
+        /* cell edit modal */
+        .tt-modal-overlay {
+            position:fixed; inset:0;
+            background:rgba(0,0,0,0.65);
+            z-index:999;
+            display:none;
+            align-items:center;
+            justify-content:center;
+            backdrop-filter:blur(6px);
+        }
+        .tt-modal-overlay.open { display:flex; }
+        .tt-modal {
+            background:var(--bg2);
+            border:1px solid var(--card-border);
+            border-radius:20px;
+            padding:28px;
+            width:360px;
+            max-width:90vw;
+            animation: fadeIn 0.25s ease;
+        }
+        .tt-modal h3 { font-size:1rem; font-weight:600; margin-bottom:16px; }
+        .tt-modal input {
+            width:100%;
+            padding:11px 14px;
+            background:rgba(255,255,255,0.06);
+            border:1px solid var(--card-border);
+            border-radius:10px;
+            color:var(--text);
+            font-family:'Inter',sans-serif;
+            font-size:0.9rem;
+            outline:none;
+            margin-bottom:14px;
+            transition:border-color 0.3s;
+        }
+        .tt-modal input:focus { border-color:var(--primary); }
+        .tt-modal-actions { display:flex; gap:10px; }
+
+        .timetable-controls {
+            display:flex;
+            gap:10px;
+            margin-bottom:20px;
+            flex-wrap:wrap;
+            align-items:center;
+        }
+        .timetable-controls .btn { flex-shrink:0; }
+        .tt-legend {
+            display:flex;
+            gap:16px;
+            font-size:0.78rem;
+            color:var(--text-muted);
+            flex-wrap:wrap;
+        }
+        .tt-legend span {
+            display:flex;
+            align-items:center;
+            gap:6px;
+        }
+        .tt-legend-dot {
+            width:10px; height:10px;
+            border-radius:3px;
+        }
+
+        /* ── STUDY PLAN PANEL ── */
+        .plan-form {
+            display:grid;
+            grid-template-columns:1fr 1fr;
+            gap:14px;
+            margin-bottom:20px;
+        }
+        @media(max-width:600px) { .plan-form { grid-template-columns:1fr; } }
+
+        .form-group { display:flex; flex-direction:column; gap:6px; }
+        .form-group label { font-size:0.8rem; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em; }
+        .form-input {
+            padding:11px 14px;
+            background:rgba(255,255,255,0.06);
+            border:1px solid var(--card-border);
+            border-radius:10px;
+            color:var(--text);
+            font-family:'Inter',sans-serif;
+            font-size:0.9rem;
+            outline:none;
+            transition:border-color 0.3s;
+        }
+        .form-input:focus { border-color:var(--primary); }
+        .form-input::placeholder { color:var(--text-muted); }
+
+        .plan-cards {
+            display:grid;
+            grid-template-columns:repeat(auto-fill, minmax(200px,1fr));
+            gap:12px;
+        }
+        .plan-day-card {
+            background:rgba(255,255,255,0.04);
+            border:1px solid var(--card-border);
+            border-radius:12px;
+            padding:16px;
+            transition:all 0.3s;
+        }
+        .plan-day-card:hover { transform:translateY(-3px); border-color:rgba(108,99,255,0.4); }
+        .plan-day-card .day-num {
+            font-size:0.75rem;
+            font-weight:700;
+            color:var(--primary);
+            text-transform:uppercase;
+            letter-spacing:0.06em;
+            margin-bottom:6px;
+        }
+        .plan-day-card .day-topic {
+            font-size:0.92rem;
+            font-weight:600;
+            color:var(--text);
+        }
+        .plan-day-card .day-date {
+            font-size:0.77rem;
+            color:var(--text-muted);
+            margin-top:4px;
+        }
+
+        /* ── RECOMMENDATION CARD ── */
+        .rec-banner {
+            background: linear-gradient(135deg, rgba(108,99,255,0.2), rgba(240,147,251,0.12));
+            border: 1px solid rgba(108,99,255,0.35);
+            border-radius:14px;
+            padding:20px 24px;
+            display:flex;
+            align-items:center;
+            gap:18px;
+            margin-bottom:20px;
+        }
+        .rec-icon {
+            width:52px; height:52px;
+            flex-shrink:0;
+            background:linear-gradient(135deg,var(--primary),var(--secondary));
+            border-radius:14px;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            font-size:1.4rem;
+            color:#fff;
+            box-shadow: 0 4px 16px rgba(108,99,255,0.4);
+        }
+        .rec-text { flex:1; }
+        .rec-text h3 { font-size:1.05rem; font-weight:700; margin-bottom:4px; }
+        .rec-text p { font-size:0.84rem; color:var(--text-muted); }
+
+        /* ── PROGRESS PANEL ── */
+        .stats-grid-2 {
+            display:grid;
+            grid-template-columns:repeat(2,1fr);
+            gap:14px;
+            margin-bottom:20px;
+        }
+        .stat-card {
+            background:rgba(255,255,255,0.04);
+            border:1px solid var(--card-border);
+            border-radius:14px;
+            padding:20px;
+            text-align:center;
+            transition:all 0.3s;
+        }
+        .stat-card:hover { transform:translateY(-3px); border-color:rgba(108,99,255,0.3); }
+        .stat-card .stat-icon {
+            font-size:1.6rem;
+            margin-bottom:10px;
+            display:block;
+        }
+        .stat-card .stat-val {
+            font-size:1.6rem;
+            font-weight:800;
+            color:var(--text);
+            line-height:1;
+            margin-bottom:4px;
+        }
+        .stat-card .stat-lbl {
+            font-size:0.78rem;
+            color:var(--text-muted);
+            font-weight:500;
+        }
+        .stat-card.purple .stat-val { color:var(--primary); }
+        .stat-card.pink .stat-val { color:var(--secondary); }
+        .stat-card.blue .stat-val { color:var(--accent); }
+        .stat-card.green .stat-val { color:var(--success); }
+
+        /* ── NOTIFICATION TOAST ── */
+        .toast-container {
+            position:fixed;
+            top:20px; right:20px;
+            z-index:9999;
+            display:flex;
+            flex-direction:column;
+            gap:10px;
+        }
+        .toast {
+            padding:14px 20px;
+            border-radius:12px;
+            font-size:0.875rem;
+            font-weight:500;
+            color:#fff;
+            display:flex;
+            align-items:center;
+            gap:10px;
+            box-shadow:var(--shadow);
+            animation: slideIn 0.35s ease forwards;
+            max-width:340px;
+        }
+        .toast.fade-out { animation: slideOut 0.35s ease forwards; }
+        .toast.success { background:linear-gradient(135deg,#00d084,#00b894); }
+        .toast.error   { background:linear-gradient(135deg,#ef476f,#d63060); }
+        .toast.info    { background:linear-gradient(135deg,var(--primary),var(--primary-dark)); }
+        @keyframes slideIn { from { opacity:0; transform:translateX(100px); } to { opacity:1; transform:none; } }
+        @keyframes slideOut { from { opacity:1; transform:none; } to { opacity:0; transform:translateX(100px); } }
+
+        /* ── LOADING STATES ── */
+        .spinner {
+            width:18px; height:18px;
+            border:2px solid rgba(255,255,255,0.3);
+            border-top-color:#fff;
+            border-radius:50%;
+            animation:spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform:rotate(360deg); } }
+
+        /* loading skeleton */
+        .skeleton {
+            background: linear-gradient(90deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.09) 50%, rgba(255,255,255,0.04) 100%);
+            background-size:400% 100%;
+            animation:shimmer 1.5s infinite;
+            border-radius:8px;
+        }
+        @keyframes shimmer { to { background-position:-400% 0; } }
+
+        /* misc */
+        .divider {
+            height:1px;
+            background:var(--card-border);
+            margin:16px 0;
+        }
+        .text-muted { color:var(--text-muted); font-size:0.85rem; }
+        .mt-12 { margin-top:12px; }
+        .flex-center { display:flex; align-items:center; justify-content:center; gap:10px; }
+        .w-full { width:100%; }
+
+        @media(max-width:768px) {
+            .app-shell { padding:12px; gap:14px; }
+            .header { flex-wrap:wrap; gap:12px; }
+            .logo h1 { font-size:1.25rem; }
+            .chat-messages { height:300px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-shell">
+
+    <!-- ══ HEADER ══ -->
+    <header class="header">
+        <div class="logo">
+            <div class="logo-icon"><i class="fas fa-brain"></i></div>
+            <div>
+                <h1>StudyBuddy</h1>
+                <span>AI-Powered Study Companion</span>
+            </div>
+        </div>
+        <button class="header-rec" id="headerRecBtn" onclick="fetchRecommendation(true)">
+            <span class="rec-dot"></span>
+            <span id="headerRecText">What should I study now?</span>
+            <i class="fas fa-bolt" style="color:var(--warning);font-size:.8rem;"></i>
+        </button>
+    </header>
+
+    <!-- ══ TAB NAV ══ -->
+    <nav class="tab-nav" role="tablist">
+        <button class="tab-btn active" id="tab-chat" onclick="switchTab('chat')" role="tab">
+            <i class="fas fa-comments"></i> Chat
+        </button>
+        <button class="tab-btn" id="tab-docs" onclick="switchTab('docs')" role="tab">
+            <i class="fas fa-file-pdf"></i> Documents
+        </button>
+        <button class="tab-btn" id="tab-timetable" onclick="switchTab('timetable')" role="tab">
+            <i class="fas fa-calendar-week"></i> Timetable
+        </button>
+        <button class="tab-btn" id="tab-plan" onclick="switchTab('plan')" role="tab">
+            <i class="fas fa-route"></i> Study Plan
+        </button>
+        <button class="tab-btn" id="tab-progress" onclick="switchTab('progress')" role="tab">
+            <i class="fas fa-chart-line"></i> Progress
+        </button>
+    </nav>
+
+    <!-- ══════════════════════════════════ -->
+    <!--           PANEL: CHAT             -->
+    <!-- ══════════════════════════════════ -->
+    <div class="tab-panel active" id="panel-chat">
+        <div class="two-col">
+            <!-- Chat main -->
+            <div class="card">
+                <div class="card-accent-line"></div>
+                <div class="card-title">
+                    <i class="fas fa-robot icon-purple"></i> Ask StudyBuddy
+                </div>
+
+                <!-- PDF context toggle bar (hidden until PDF is loaded) -->
+                <div class="pdf-toggle-bar" id="pdfToggleBar" style="display:none;">
+                    <i class="fas fa-file-pdf" style="color:var(--danger);"></i>
+                    <span class="pdf-name" id="pdfToggleName">No PDF loaded</span>
+                    <label class="toggle-switch" title="Toggle PDF context mode">
+                        <input type="checkbox" id="pdfModeToggle" onchange="updatePdfMode()">
+                        <span class="toggle-track"></span>
+                        <span class="toggle-thumb"></span>
+                    </label>
+                    <span class="toggle-label" id="toggleLabel">Chat with PDF</span>
+                </div>
+
+                <div class="chat-messages" id="chatMessages">
+                    <div class="chat-empty">
+                        <i class="fas fa-robot"></i>
+                        <p>Hi! I'm StudyBuddy 🎓<br>Ask me anything, or upload a PDF to chat with it!</p>
+                    </div>
+                </div>
+
+                <div class="chat-input-area">
+                    <div class="chat-input-wrap">
+                        <textarea
+                            id="chatInput"
+                            class="chat-input"
+                            placeholder="Ask a question... (Enter to send, Shift+Enter for new line)"
+                            rows="1"
+                        ></textarea>
+                    </div>
+                    <button class="btn btn-primary" id="sendBtn" onclick="sendMessage()">
+                        <i class="fas fa-paper-plane"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Sidebar -->
+            <div style="display:flex;flex-direction:column;gap:16px;">
+
+                <!-- Quick Actions -->
+                <div class="card">
+                    <div class="card-accent-line"></div>
+                    <div class="card-title"><i class="fas fa-bolt icon-orange"></i> Quick Actions</div>
+                    <div style="display:flex;flex-direction:column;gap:8px;">
+                        <button class="btn btn-ghost btn-full" onclick="switchTab('docs')">
+                            <i class="fas fa-file-pdf"></i> Upload & Extract PDF
+                        </button>
+                        <button class="btn btn-ghost btn-full" onclick="summarizeCurrentChat()">
+                            <i class="fas fa-compress-alt"></i> Summarize Last Answer
+                        </button>
+                        <button class="btn btn-ghost btn-full" onclick="speakLastResponse()">
+                            <i class="fas fa-volume-up"></i> Read Aloud
+                        </button>
+                        <button class="btn btn-ghost btn-full" onclick="downloadChat()">
+                            <i class="fas fa-download"></i> Download Chat
+                        </button>
+                        <button class="btn btn-ghost btn-full" onclick="clearChat()">
+                            <i class="fas fa-trash"></i> Clear Chat
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Today's Rec -->
+                <div class="card">
+                    <div class="card-accent-line"></div>
+                    <div class="card-title"><i class="fas fa-lightbulb icon-green"></i> Today's Recommendation</div>
+                    <div id="sidebarRec" class="text-muted" style="font-size:0.88rem;line-height:1.6;">
+                        Loading recommendation... <span class="spinner" style="display:inline-block;width:12px;height:12px;margin-left:6px;"></span>
+                    </div>
+                    <button class="btn btn-green btn-full mt-12 btn-sm" onclick="fetchRecommendation(false)">
+                        <i class="fas fa-sync-alt"></i> Refresh
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════ -->
+    <!--         PANEL: DOCUMENTS          -->
+    <!-- ══════════════════════════════════ -->
+    <div class="tab-panel" id="panel-docs">
+        <div class="two-col">
+            <div class="card">
+                <div class="card-accent-line"></div>
+                <div class="card-title"><i class="fas fa-file-pdf icon-blue"></i> PDF Tools</div>
+
+                <div class="upload-zone" id="uploadZone" onclick="document.getElementById('pdfFileInput').click()">
+                    <i class="fas fa-cloud-upload-alt"></i>
+                    <p>Drag & drop your PDF here, or click to browse</p>
+                    <button class="btn btn-blue btn-sm" onclick="event.stopPropagation(); document.getElementById('pdfFileInput').click()">
+                        <i class="fas fa-folder-open"></i> Choose File
+                    </button>
+                    <div class="file-name" id="uploadedFileName"></div>
+                    <input type="file" id="pdfFileInput" accept=".pdf" style="display:none;" onchange="onFileChosen()">
+                </div>
+
+                <div class="doc-action-grid">
+                    <button class="btn btn-blue" id="uploadBtn" onclick="uploadPDF()">
+                        <i class="fas fa-upload"></i> Upload PDF
+                    </button>
+                    <button class="btn btn-primary" id="extractBtn" onclick="extractText()">
+                        <i class="fas fa-file-alt"></i> Extract Text
+                    </button>
+                    <button class="btn btn-secondary" id="summarizeBtn" onclick="summarizeExtracted()">
+                        <i class="fas fa-compress-alt"></i> Summarize
+                    </button>
+                    <button class="btn btn-ghost" onclick="speakExtracted()">
+                        <i class="fas fa-volume-up"></i> Read Aloud
+                    </button>
+                    <button class="btn btn-ghost" onclick="downloadExtracted()">
+                        <i class="fas fa-download"></i> Download
+                    </button>
+                    <button class="btn btn-green" onclick="goToPdfChat()">
+                        <i class="fas fa-comments"></i> Chat with PDF
+                    </button>
+                </div>
+
+                <div id="extractedTextBox" class="extracted-text-box" style="display:none;">
+                    <div class="text-muted" style="text-align:center;padding:30px;">
+                        <i class="fas fa-file-alt" style="font-size:2rem;opacity:.3;display:block;margin-bottom:10px;"></i>
+                        Extracted text will appear here
+                    </div>
+                </div>
+            </div>
+
+            <!-- Doc tips sidebar -->
+            <div style="display:flex;flex-direction:column;gap:16px;">
+                <div class="card">
+                    <div class="card-accent-line"></div>
+                    <div class="card-title"><i class="fas fa-info-circle icon-blue"></i> How it works</div>
+                    <ul style="font-size:0.85rem;color:var(--text-muted);line-height:2;padding-left:18px;">
+                        <li>Upload a PDF from your computer</li>
+                        <li>Click <b style="color:var(--text)">Extract Text</b> to read it</li>
+                        <li>Click <b style="color:var(--text)">Summarize</b> for an AI summary</li>
+                        <li>Click <b style="color:var(--text)">Chat with PDF</b> to ask questions about it in the chat</li>
+                        <li>Download the extracted text as a file</li>
+                    </ul>
+                </div>
+                <div class="card">
+                    <div class="card-accent-line"></div>
+                    <div class="card-title"><i class="fas fa-star icon-orange"></i> Tips</div>
+                    <p class="text-muted" style="line-height:1.7;">For best results, use text-based PDFs (not scanned images). Maximum context size is ~8000 characters when chatting with the PDF.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════ -->
+    <!--         PANEL: TIMETABLE          -->
+    <!-- ══════════════════════════════════ -->
+    <div class="tab-panel" id="panel-timetable">
+        <div class="card">
+            <div class="card-accent-line"></div>
+            <div class="card-title"><i class="fas fa-calendar-week icon-purple"></i> Weekly Timetable</div>
+
+            <div class="timetable-controls">
+                <button class="btn btn-primary" onclick="saveTimetable()">
+                    <i class="fas fa-save"></i> Save Timetable
+                </button>
+                <button class="btn btn-ghost" onclick="clearTimetable()">
+                    <i class="fas fa-eraser"></i> Clear All
+                </button>
+                <div class="tt-legend">
+                    <span><span class="tt-legend-dot" style="background:rgba(108,99,255,0.5);"></span>Has subject</span>
+                    <span><span class="tt-legend-dot" style="background:rgba(0,208,132,0.5);"></span>Current slot</span>
+                </div>
+            </div>
+
+            <div class="timetable-wrap">
+                <table class="timetable-grid" id="timetableGrid">
+                    <!-- Built by JS -->
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════ -->
+    <!--          PANEL: STUDY PLAN        -->
+    <!-- ══════════════════════════════════ -->
+    <div class="tab-panel" id="panel-plan">
+        <div class="two-col">
+            <div class="card">
+                <div class="card-accent-line"></div>
+                <div class="card-title"><i class="fas fa-route icon-pink"></i> Study Plan Generator</div>
+
+                <div class="plan-form">
+                    <div class="form-group">
+                        <label>Days Until Exam</label>
+                        <input type="number" id="planDays" class="form-input" placeholder="e.g. 14" min="1" max="90">
+                    </div>
+                    <div class="form-group">
+                        <label>Exam / Goal Name</label>
+                        <input type="text" id="planExam" class="form-input" placeholder="e.g. Final Exam">
+                    </div>
+                    <div class="form-group" style="grid-column:1/-1;">
+                        <label>Subjects / Topics (comma-separated)</label>
+                        <input type="text" id="planTopics" class="form-input" placeholder="e.g. Mathematics, Physics, Chemistry, Biology">
+                    </div>
+                </div>
+
+                <button class="btn btn-primary" id="generatePlanBtn" onclick="generateStudyPlan()">
+                    <i class="fas fa-magic"></i> Generate Plan
+                </button>
+
+                <div class="divider"></div>
+
+                <div id="planOutput" style="min-height:100px;">
+                    <div class="chat-empty" style="min-height:120px;">
+                        <i class="fas fa-route" style="font-size:2.5rem;"></i>
+                        <p>Fill in the form above and generate your plan!</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recommendation sidebar -->
+            <div style="display:flex;flex-direction:column;gap:16px;">
+                <div class="card">
+                    <div class="card-accent-line"></div>
+                    <div class="card-title"><i class="fas fa-bell icon-green"></i> What to Study Now</div>
+                    <div id="planRec" class="text-muted" style="font-size:0.88rem;line-height:1.6;min-height:60px;">
+                        Click refresh to get your current recommendation.
+                    </div>
+                    <button class="btn btn-green btn-full mt-12" onclick="fetchRecommendation(false)">
+                        <i class="fas fa-bolt"></i> Get Recommendation
+                    </button>
+                </div>
+                <div class="card">
+                    <div class="card-accent-line"></div>
+                    <div class="card-title"><i class="fas fa-calendar-alt icon-blue"></i> Quick Tip</div>
+                    <p class="text-muted" style="line-height:1.7;font-size:0.85rem;">
+                        After generating your plan, set up your <b style="color:var(--text)">Timetable</b> with daily time slots. StudyBuddy will then recommend exactly what to study and when!
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════ -->
+    <!--         PANEL: PROGRESS           -->
+    <!-- ══════════════════════════════════ -->
+    <div class="tab-panel" id="panel-progress">
+        <div class="card">
+            <div class="card-accent-line"></div>
+            <div class="card-title"><i class="fas fa-chart-line icon-purple"></i> Today's Progress</div>
+
+            <div class="stats-grid-2">
+                <div class="stat-card purple">
+                    <span class="stat-icon">⏱️</span>
+                    <div class="stat-val" id="statStudyTime">—</div>
+                    <div class="stat-lbl">Study Time</div>
+                </div>
+                <div class="stat-card blue">
+                    <span class="stat-icon">📄</span>
+                    <div class="stat-val" id="statDocuments">—</div>
+                    <div class="stat-lbl">Documents</div>
+                </div>
+                <div class="stat-card pink">
+                    <span class="stat-icon">❓</span>
+                    <div class="stat-val" id="statQuestions">—</div>
+                    <div class="stat-lbl">Questions Asked</div>
+                </div>
+                <div class="stat-card green">
+                    <span class="stat-icon">🔥</span>
+                    <div class="stat-val" id="statStreak">—</div>
+                    <div class="stat-lbl">Study Streak</div>
+                </div>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="loadProgress()">
+                <i class="fas fa-sync-alt"></i> Refresh Stats
+            </button>
+        </div>
+    </div>
+
+</div><!-- /app-shell -->
+
+<!-- ══ Timetable Cell Edit Modal ══ -->
+<div class="tt-modal-overlay" id="ttModalOverlay">
+    <div class="tt-modal">
+        <h3 id="ttModalTitle">Edit Slot</h3>
+        <input type="text" id="ttModalInput" placeholder="Enter subject name (leave blank to clear)" autocomplete="off">
+        <div class="tt-modal-actions">
+            <button class="btn btn-primary" onclick="saveTtCell()"><i class="fas fa-check"></i> Save</button>
+            <button class="btn btn-ghost" onclick="closeTtModal()"><i class="fas fa-times"></i> Cancel</button>
+            <button class="btn btn-ghost" style="color:var(--danger);" onclick="clearTtCell()"><i class="fas fa-trash"></i> Clear</button>
+        </div>
+    </div>
+</div>
+
+<!-- ══ Toast Container ══ -->
+<div class="toast-container" id="toastContainer"></div>
+
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//                   GLOBAL STATE
+// ═══════════════════════════════════════════════════════════════
+const state = {
+    pdfText: '',
+    pdfName: '',
+    pdfMode: false,
+    chatHistory: [],        // [{role, text, time}]
+    timetable: {},          // { "Monday": {"08:00": "Maths"} }
+    lastAiText: '',
+};
+
+// Timetable config
+const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const TIME_SLOTS = [
+    '06:00','07:00','08:00','09:00','10:00','11:00','12:00',
+    '13:00','14:00','15:00','16:00','17:00','18:00','19:00',
+    '20:00','21:00','22:00'
+];
+
+// Active timetable cell being edited
+let activeTtCell = { day: null, time: null };
+
+// ═══════════════════════════════════════════════════════════════
+//                   TAB SWITCHING
+// ═══════════════════════════════════════════════════════════════
+function switchTab(name) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('tab-' + name).classList.add('active');
+    document.getElementById('panel-' + name).classList.add('active');
+
+    if (name === 'progress') loadProgress();
+    if (name === 'timetable') renderTimetable();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//                   TOAST NOTIFICATIONS
+// ═══════════════════════════════════════════════════════════════
+function toast(msg, type='success') {
+    const container = document.getElementById('toastContainer');
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    const icon = type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle';
+    el.innerHTML = `<i class="fas fa-${icon}"></i> <span>${msg}</span>`;
+    container.appendChild(el);
+    setTimeout(() => {
+        el.classList.add('fade-out');
+        setTimeout(() => el.remove(), 400);
+    }, 3500);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//                   CHAT
+// ═══════════════════════════════════════════════════════════════
+function getTime() {
+    return new Date().toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit' });
+}
+
+function appendMessage(role, text) {
+    const container = document.getElementById('chatMessages');
+    // Remove empty state
+    const empty = container.querySelector('.chat-empty');
+    if (empty) empty.remove();
+
+    const row = document.createElement('div');
+    row.className = `msg-row ${role}`;
+
+    const avatarIcon = role === 'user' ? 'fa-user' : 'fa-robot';
+    const time = getTime();
+
+    row.innerHTML = `
+        <div class="msg-avatar"><i class="fas ${avatarIcon}"></i></div>
+        <div>
+            <div class="msg-bubble">${escapeHtml(text)}</div>
+            <div class="msg-time">${time}</div>
+        </div>`;
+
+    container.appendChild(row);
+    container.scrollTop = container.scrollHeight;
+
+    if (role === 'ai') state.lastAiText = text;
+    state.chatHistory.push({ role, text, time });
+}
+
+function showTyping() {
+    const container = document.getElementById('chatMessages');
+    const empty = container.querySelector('.chat-empty');
+    if (empty) empty.remove();
+
+    const row = document.createElement('div');
+    row.className = 'msg-row ai';
+    row.id = 'typingRow';
+    row.innerHTML = `
+        <div class="msg-avatar"><i class="fas fa-robot"></i></div>
+        <div>
+            <div class="msg-bubble" style="padding:14px 18px;">
+                <div class="typing-indicator">
+                    <span></span><span></span><span></span>
+                </div>
+            </div>
+        </div>`;
+    container.appendChild(row);
+    container.scrollTop = container.scrollHeight;
+}
+
+function removeTyping() {
+    const row = document.getElementById('typingRow');
+    if (row) row.remove();
+}
+
+async function sendMessage() {
+    const inputEl = document.getElementById('chatInput');
+    const message = inputEl.value.trim();
+    if (!message) return;
+
+    inputEl.value = '';
+    autoResizeTextarea(inputEl);
+    appendMessage('user', message);
+    showTyping();
+
+    const btn = document.getElementById('sendBtn');
+    btn.disabled = true;
+
+    try {
+        let endpoint, body;
+        if (state.pdfMode && state.pdfText) {
+            endpoint = '/chat_with_pdf';
+            body = JSON.stringify({ question: message, context: state.pdfText });
+        } else {
+            endpoint = '/chat';
+            body = JSON.stringify({ question: message });
+        }
+
+        const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body
+        });
+        const data = await res.json();
+        removeTyping();
+        appendMessage('ai', data.response || data.question || 'No response received.');
+    } catch (err) {
+        removeTyping();
+        appendMessage('ai', '⚠️ Error connecting to server. Check that the Flask app is running.');
+        toast('Network error', 'error');
+    }
+
+    btn.disabled = false;
+}
+
+function escapeHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+}
+
+function updatePdfMode() {
+    state.pdfMode = document.getElementById('pdfModeToggle').checked;
+    const label = document.getElementById('toggleLabel');
+    const bar = document.getElementById('pdfToggleBar');
+    if (state.pdfMode) {
+        label.textContent = 'PDF Mode ON';
+        label.style.color = 'var(--primary)';
+        bar.style.borderColor = 'rgba(108,99,255,0.4)';
+        toast(`Now chatting with: ${state.pdfName}`, 'info');
+        document.getElementById('chatInput').placeholder = `Ask a question about "${state.pdfName}"...`;
+    } else {
+        label.textContent = 'Chat with PDF';
+        label.style.color = '';
+        bar.style.borderColor = '';
+        document.getElementById('chatInput').placeholder = 'Ask a question... (Enter to send, Shift+Enter for new line)';
+    }
+}
+
+function clearChat() {
+    const container = document.getElementById('chatMessages');
+    container.innerHTML = `
+        <div class="chat-empty">
+            <i class="fas fa-robot"></i>
+            <p>Chat cleared. Ask me anything!</p>
+        </div>`;
+    state.chatHistory = [];
+    state.lastAiText = '';
+    toast('Chat cleared');
+}
+
+function downloadChat() {
+    if (!state.chatHistory.length) { toast('No chat to download', 'error'); return; }
+    const text = state.chatHistory.map(m => `[${m.time}] ${m.role.toUpperCase()}: ${m.text}`).join('\n\n');
+    downloadBlob(text, 'studybuddy-chat.txt');
+    toast('Chat downloaded!');
+}
+
+function speakLastResponse() {
+    if (!state.lastAiText) { toast('No AI response to speak', 'error'); return; }
+    const utt = new SpeechSynthesisUtterance(state.lastAiText);
+    utt.rate = 0.9;
+    speechSynthesis.speak(utt);
+    toast('Reading aloud...');
+}
+
+async function summarizeCurrentChat() {
+    if (!state.lastAiText) { toast('No AI response to summarize', 'error'); return; }
+    toast('Summarizing...', 'info');
+    try {
+        const res = await fetch('/summarize', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: state.lastAiText })
+        });
+        const data = await res.json();
+        appendMessage('ai', '📝 Summary:\n' + (data.summary || 'No summary returned.'));
+        toast('Summarized!');
+    } catch { toast('Summarize failed', 'error'); }
+}
+
+// textarea auto-resize
+function autoResizeTextarea(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
+
+// ═══════════════════════════════════════════════════════════════
+//                   DOCUMENT TOOLS
+// ═══════════════════════════════════════════════════════════════
+function onFileChosen() {
+    const file = document.getElementById('pdfFileInput').files[0];
+    if (file) {
+        document.getElementById('uploadedFileName').textContent = '📎 ' + file.name;
+        state.pdfName = file.name;
+    }
+}
+
+async function uploadPDF() {
+    const fileInput = document.getElementById('pdfFileInput');
+    const file = fileInput.files[0];
+    if (!file) { toast('Select a PDF first', 'error'); return; }
+
+    const fd = new FormData();
+    fd.append('file', file);
+    const btn = document.getElementById('uploadBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Uploading...';
+
+    try {
+        const res = await fetch('/upload_pdf', { method:'POST', body: fd });
+        const data = await res.json();
+        toast(data.message || 'Uploaded!');
+    } catch { toast('Upload failed', 'error'); }
+
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-upload"></i> Upload PDF';
+}
+
+async function extractText() {
+    const fileInput = document.getElementById('pdfFileInput');
+    const file = fileInput.files[0];
+    if (!file) { toast('Select a PDF first', 'error'); return; }
+
+    const fd = new FormData();
+    fd.append('file', file);
+    const btn = document.getElementById('extractBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Extracting...';
+
+    const box = document.getElementById('extractedTextBox');
+    box.style.display = 'block';
+    box.innerHTML = '<div class="skeleton" style="height:20px;margin-bottom:8px;"></div><div class="skeleton" style="height:20px;width:80%;margin-bottom:8px;"></div><div class="skeleton" style="height:20px;width:60%;"></div>';
+
+    try {
+        const res = await fetch('/extract_text', { method:'POST', body: fd });
+        const data = await res.json();
+        if (data.text) {
+            state.pdfText = data.text;
+            state.pdfName = file.name;
+            box.textContent = data.text;
+            // Show PDF toggle bar in chat
+            document.getElementById('pdfToggleBar').style.display = 'flex';
+            document.getElementById('pdfToggleName').textContent = file.name;
+            toast('Text extracted! Switch to Chat tab to ask questions about it.', 'info');
+        } else {
+            box.textContent = data.error || 'Extraction failed.';
+            toast('Extraction error', 'error');
+        }
+    } catch {
+        box.textContent = 'Server error during extraction.';
+        toast('Extraction failed', 'error');
+    }
+
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-file-alt"></i> Extract Text';
+}
+
+async function summarizeExtracted() {
+    if (!state.pdfText) { toast('Extract text first', 'error'); return; }
+    const btn = document.getElementById('summarizeBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Summarizing...';
+
+    try {
+        const res = await fetch('/summarize', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: state.pdfText })
+        });
+        const data = await res.json();
+        const box = document.getElementById('extractedTextBox');
+        box.style.display = 'block';
+        box.textContent = '📝 AI SUMMARY:\n\n' + (data.summary || 'No summary returned.');
+        toast('Summarized!');
+    } catch { toast('Summarize failed', 'error'); }
+
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-compress-alt"></i> Summarize';
+}
+
+function speakExtracted() {
+    const text = state.pdfText || document.getElementById('extractedTextBox').textContent;
+    if (!text || text.includes('Extracted text will appear')) { toast('No text to speak', 'error'); return; }
+    const utt = new SpeechSynthesisUtterance(text.substring(0, 3000));
+    utt.rate = 0.9;
+    speechSynthesis.speak(utt);
+    toast('Reading aloud...');
+}
+
+function downloadExtracted() {
+    const text = state.pdfText;
+    if (!text) { toast('No text to download', 'error'); return; }
+    downloadBlob(text, 'extracted-text.txt');
+    toast('Downloaded!');
+}
+
+function goToPdfChat() {
+    if (!state.pdfText) { toast('Extract PDF text first!', 'error'); return; }
+    switchTab('chat');
+    // Enable PDF mode
+    document.getElementById('pdfModeToggle').checked = true;
+    updatePdfMode();
+    toast('PDF mode enabled — ask questions about your document 🎓', 'info');
+}
+
+function downloadBlob(text, filename) {
+    const blob = new Blob([text], { type:'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    URL.revokeObjectURL(url);
+}
+
+// Drop zone events
+const uploadZone = document.getElementById('uploadZone');
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+uploadZone.addEventListener('drop', e => {
+    e.preventDefault();
+    uploadZone.classList.remove('drag-over');
+    const files = e.dataTransfer.files;
+    if (files.length) {
+        document.getElementById('pdfFileInput').files = files;
+        onFileChosen();
+    }
+});
+
+// ═══════════════════════════════════════════════════════════════
+//                   TIMETABLE
+// ═══════════════════════════════════════════════════════════════
+function renderTimetable() {
+    const table = document.getElementById('timetableGrid');
+    const now = new Date();
+    const currentDay = now.toLocaleDateString('en-US', { weekday:'long' });
+    const currentHour = now.getHours();
+    const currentSlot = String(currentHour).padStart(2,'0') + ':00';
+
+    let html = '<thead><tr><th>Time</th>';
+    DAYS.forEach(d => {
+        const isToday = d === currentDay;
+        html += `<th style="${isToday ? 'color:var(--primary);' : ''}">${isToday ? '⭐ ' : ''}${d.slice(0,3)}</th>`;
+    });
+    html += '</tr></thead><tbody>';
+
+    TIME_SLOTS.forEach(slot => {
+        html += `<tr><td class="tt-time-col">${slot}</td>`;
+        DAYS.forEach(day => {
+            const subject = (state.timetable[day] || {})[slot] || '';
+            const isCurrentSlot = day === currentDay && slot === currentSlot;
+            const hasContent = !!subject;
+            const cls = isCurrentSlot ? 'tt-cell current-slot' : hasContent ? 'tt-cell has-content' : 'tt-cell';
+            const display = subject || (isCurrentSlot ? '▶ Now' : '+');
+            html += `<td><div class="${cls}" onclick="openTtModal('${day}','${slot}')" title="Click to edit">${escapeHtml(display)}</div></td>`;
+        });
+        html += '</tr>';
+    });
+    html += '</tbody>';
+    table.innerHTML = html;
+}
+
+function openTtModal(day, time) {
+    activeTtCell = { day, time };
+    document.getElementById('ttModalTitle').textContent = `${day} — ${time}`;
+    const current = (state.timetable[day] || {})[time] || '';
+    document.getElementById('ttModalInput').value = current;
+    document.getElementById('ttModalOverlay').classList.add('open');
+    setTimeout(() => document.getElementById('ttModalInput').focus(), 50);
+}
+
+function closeTtModal() {
+    document.getElementById('ttModalOverlay').classList.remove('open');
+}
+
+function saveTtCell() {
+    const val = document.getElementById('ttModalInput').value.trim();
+    const { day, time } = activeTtCell;
+    if (!state.timetable[day]) state.timetable[day] = {};
+    if (val) {
+        state.timetable[day][time] = val;
+    } else {
+        delete state.timetable[day][time];
+        if (!Object.keys(state.timetable[day]).length) delete state.timetable[day];
+    }
+    closeTtModal();
+    renderTimetable();
+}
+
+function clearTtCell() {
+    const { day, time } = activeTtCell;
+    if (state.timetable[day]) {
+        delete state.timetable[day][time];
+        if (!Object.keys(state.timetable[day]).length) delete state.timetable[day];
+    }
+    closeTtModal();
+    renderTimetable();
+}
+
+async function saveTimetable() {
+    try {
+        const res = await fetch('/save_timetable', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(state.timetable)
+        });
+        const data = await res.json();
+        toast(data.message || 'Timetable saved!');
+        fetchRecommendation(false);
+    } catch { toast('Failed to save timetable', 'error'); }
+}
+
+async function loadTimetable() {
+    try {
+        const res = await fetch('/get_timetable');
+        const data = await res.json();
+        state.timetable = data || {};
+        renderTimetable();
+    } catch { /* silent */ }
+}
+
+function clearTimetable() {
+    if (!confirm('Clear all timetable entries?')) return;
+    state.timetable = {};
+    renderTimetable();
+    toast('Timetable cleared');
+}
+
+// Close modal on overlay click
+document.getElementById('ttModalOverlay').addEventListener('click', function(e) {
+    if (e.target === this) closeTtModal();
+});
+
+// ═══════════════════════════════════════════════════════════════
+//                   STUDY PLAN
+// ═══════════════════════════════════════════════════════════════
+async function generateStudyPlan() {
+    const days = parseInt(document.getElementById('planDays').value);
+    const topicsRaw = document.getElementById('planTopics').value;
+    const examName = document.getElementById('planExam').value.trim();
+
+    if (!days || days < 1) { toast('Enter valid number of days', 'error'); return; }
+    if (!topicsRaw.trim()) { toast('Enter at least one topic', 'error'); return; }
+
+    const topics = topicsRaw.split(',').map(t => t.trim()).filter(Boolean);
+    if (!topics.length) { toast('Enter valid topics', 'error'); return; }
+
+    const btn = document.getElementById('generatePlanBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Generating...';
+
+    document.getElementById('planOutput').innerHTML = `
+        <div class="skeleton" style="height:80px;margin-bottom:10px;border-radius:12px;"></div>
+        <div class="skeleton" style="height:80px;margin-bottom:10px;border-radius:12px;"></div>
+        <div class="skeleton" style="height:80px;border-radius:12px;"></div>`;
+
+    try {
+        const res = await fetch('/get_routine', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ days_left: days, topics })
+        });
+        const data = await res.json();
+
+        if (data.error) {
+            document.getElementById('planOutput').textContent = data.error;
+            toast(data.error, 'error');
+        } else {
+            const routineArr = data.routine || [];
+            if (!routineArr.length) {
+                document.getElementById('planOutput').textContent = 'No plan generated.';
+            } else {
+                let html = '';
+                if (examName) html += `<div style="font-size:.85rem;color:var(--text-muted);margin-bottom:14px;font-weight:600;">🎯 Goal: ${escapeHtml(examName)}</div>`;
+                html += '<div class="plan-cards">';
+                routineArr.forEach((line, i) => {
+                    // parse "📅 DD Mon YYYY → Study: Topic"
+                    const parts = line.split('→');
+                    const dateStr = parts[0] ? parts[0].replace('📅','').trim() : `Day ${i+1}`;
+                    const topicStr = parts[1] ? parts[1].replace('Study:','').trim() : line;
+                    html += `
+                        <div class="plan-day-card">
+                            <div class="day-num">Day ${i+1}</div>
+                            <div class="day-topic">${escapeHtml(topicStr)}</div>
+                            <div class="day-date">${escapeHtml(dateStr)}</div>
+                        </div>`;
+                });
+                html += '</div>';
+                document.getElementById('planOutput').innerHTML = html;
+                toast('Study plan generated! 🎓');
+            }
+        }
+    } catch (err) {
+        document.getElementById('planOutput').textContent = 'Server error. Make sure Flask is running.';
+        toast('Failed to generate plan', 'error');
+    }
+
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-magic"></i> Generate Plan';
+}
+
+// ═══════════════════════════════════════════════════════════════
+//                   RECOMMENDATION
+// ═══════════════════════════════════════════════════════════════
+async function fetchRecommendation(updateHeader = false) {
+    try {
+        const res = await fetch('/get_recommendation');
+        const data = await res.json();
+        const msg = data.message || 'No recommendation available.';
+        const subject = data.recommendation;
+
+        // Update sidebar in chat panel
+        const sidebarEl = document.getElementById('sidebarRec');
+        if (sidebarEl) {
+            sidebarEl.innerHTML = subject
+                ? `<div style="font-size:1.1rem;font-weight:700;color:var(--text);margin-bottom:6px;">📚 ${escapeHtml(subject)}</div><div>${escapeHtml(msg)}</div>`
+                : `<div>${escapeHtml(msg)}</div>`;
+        }
+
+        // Update plan panel rec
+        const planRecEl = document.getElementById('planRec');
+        if (planRecEl) {
+            planRecEl.innerHTML = subject
+                ? `<div style="font-size:1.05rem;font-weight:700;color:var(--text);margin-bottom:6px;">📚 ${escapeHtml(subject)}</div><div style="color:var(--text-muted);">${escapeHtml(msg)}</div>`
+                : `<div>${escapeHtml(msg)}</div>`;
+        }
+
+        // Update header badge
+        if (updateHeader) {
+            document.getElementById('headerRecText').textContent = subject ? `Study: ${subject}` : msg;
+            toast(msg, 'info');
+        }
+    } catch {
+        const sidebarEl = document.getElementById('sidebarRec');
+        if (sidebarEl) sidebarEl.textContent = 'Could not fetch recommendation.';
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//                   PROGRESS
+// ═══════════════════════════════════════════════════════════════
+async function loadProgress() {
+    try {
+        const res = await fetch('/get_progress');
+        const data = await res.json();
+        document.getElementById('statStudyTime').textContent = data.study_time || '0h 0m';
+        document.getElementById('statDocuments').textContent = data.documents ?? 0;
+        document.getElementById('statQuestions').textContent = data.questions ?? 0;
+        document.getElementById('statStreak').textContent = data.streak || '0 days';
+    } catch {
+        ['statStudyTime','statDocuments','statQuestions','statStreak'].forEach(id => {
+            document.getElementById(id).textContent = '—';
+        });
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//                   KEYBOARD SHORTCUTS
+// ═══════════════════════════════════════════════════════════════
+document.getElementById('chatInput').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+    }
+});
+
+document.getElementById('chatInput').addEventListener('input', function() {
+    autoResizeTextarea(this);
+});
+
+document.getElementById('ttModalInput').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') saveTtCell();
+    if (e.key === 'Escape') closeTtModal();
+});
+
+// ═══════════════════════════════════════════════════════════════
+//                   INITIALIZATION
+// ═══════════════════════════════════════════════════════════════
+async function init() {
+    await loadTimetable();
+    renderTimetable();
+    loadProgress();
+    fetchRecommendation(false);
+}
+
+init();
+</script>
+</body>
+</html>
