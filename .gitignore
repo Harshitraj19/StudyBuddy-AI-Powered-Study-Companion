@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+*.tmp
+progress_db.json
+study_plan.json
+.venv/
+venv/

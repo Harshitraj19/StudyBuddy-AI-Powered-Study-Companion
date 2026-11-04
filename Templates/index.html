@@ -7,6 +7,9 @@
     <meta name="description" content="StudyBuddy: Your AI-powered study companion. Chat with PDFs, manage your timetable, get smart subject recommendations.">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <!-- Markdown rendering for full, formatted AI answers (sanitised) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
     <style>
         :root {
             --primary: #6c63ff;
@@ -788,8 +791,98 @@
         .flex-center { display:flex; align-items:center; justify-content:center; gap:10px; }
         .w-full { width:100%; }
 
+        /* ── MARKDOWN (AI answers & summaries) ── */
+        .md { white-space:normal !important; line-height:1.7; }
+        .md > *:first-child { margin-top:0; }
+        .md > *:last-child { margin-bottom:0; }
+        .md h1,.md h2,.md h3,.md h4 { margin:16px 0 8px; line-height:1.3; color:#fff; }
+        .md h1 { font-size:1.2rem; } .md h2 { font-size:1.08rem; } .md h3 { font-size:0.98rem; } .md h4 { font-size:0.92rem; }
+        .md h2 { padding-bottom:4px; border-bottom:1px solid var(--card-border); }
+        .md p { margin:8px 0; }
+        .md ul,.md ol { margin:8px 0; padding-left:22px; }
+        .md li { margin:3px 0; }
+        .md strong { color:#fff; }
+        .md a { color:var(--accent); }
+        .md code { background:rgba(0,0,0,0.35); padding:2px 6px; border-radius:5px; font-size:0.85em; font-family:Consolas,Menlo,monospace; }
+        .md pre { background:rgba(0,0,0,0.4); border:1px solid var(--card-border); border-radius:10px; padding:12px 14px; overflow-x:auto; margin:10px 0; }
+        .md pre code { background:none; padding:0; }
+        .md blockquote { border-left:3px solid var(--primary); margin:10px 0; padding:4px 12px; color:var(--text-muted); }
+        .md table { border-collapse:collapse; margin:10px 0; width:100%; display:block; overflow-x:auto; }
+        .md th,.md td { border:1px solid var(--card-border); padding:6px 10px; text-align:left; font-size:0.85rem; }
+        .md th { background:rgba(255,255,255,0.06); }
+        .md hr { border:none; border-top:1px solid var(--card-border); margin:14px 0; }
+        .msg-row.ai .msg-bubble.md { max-width:88%; }
+
+        .doc-toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px; }
+        .doc-toolbar select, .plan-select {
+            padding:9px 12px; background:var(--bg3); border:1px solid var(--card-border); border-radius:10px;
+            color:var(--text); font-family:'Inter',sans-serif; font-size:0.85rem; outline:none;
+        }
+        .doc-stats { font-size:0.78rem; color:var(--text-muted); margin-top:10px; }
+
+        /* ── SMART PLANNER ── */
+        .plan-form-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:18px; }
+        @media(max-width:700px) { .plan-form-3 { grid-template-columns:1fr 1fr; } }
+        .form-input, .plan-select { width:100%; }
+        input[type=date].form-input, input[type=time].form-input { color-scheme:dark; }
+        .section-label { font-size:0.8rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:.05em; margin:6px 0 10px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+        .subject-row {
+            background:rgba(255,255,255,0.03); border:1px solid var(--card-border); border-radius:12px;
+            padding:12px; margin-bottom:10px; display:grid; gap:8px;
+            grid-template-columns: 2fr 1fr 1fr 1fr 1.2fr 0.8fr auto;
+            align-items:end;
+        }
+        .subject-row .topics-field { grid-column:1 / -1; }
+        .subject-row label { font-size:0.68rem; color:var(--text-muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; display:block; margin-bottom:4px; }
+        .subject-row .form-input, .subject-row .plan-select { padding:8px 10px; font-size:0.83rem; }
+        @media(max-width:800px) { .subject-row { grid-template-columns:1fr 1fr 1fr; } .subject-row .name-field { grid-column:1 / -1; } }
+        .icon-btn { background:rgba(239,71,111,0.12); color:var(--danger); border:1px solid rgba(239,71,111,0.3); border-radius:8px; width:36px; height:36px; cursor:pointer; }
+        .check-row { display:flex; gap:18px; flex-wrap:wrap; margin:8px 0 16px; font-size:0.84rem; color:var(--text-muted); }
+        .check-row label { display:flex; align-items:center; gap:8px; cursor:pointer; }
+        .check-row input { accent-color:var(--primary); width:16px; height:16px; }
+
+        .plan-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:10px; margin-bottom:18px; }
+        .plan-stat { background:rgba(255,255,255,0.04); border:1px solid var(--card-border); border-radius:12px; padding:12px; text-align:center; }
+        .plan-stat b { display:block; font-size:1.3rem; color:var(--text); }
+        .plan-stat span { font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:.04em; }
+        .alloc-row { display:grid; grid-template-columns:140px 1fr 90px; gap:10px; align-items:center; margin:7px 0; font-size:0.84rem; }
+        .alloc-bar { height:10px; background:rgba(255,255,255,0.06); border-radius:6px; overflow:hidden; }
+        .alloc-bar > div { height:100%; border-radius:6px; }
+        .alloc-row .meta { color:var(--text-muted); text-align:right; font-size:0.78rem; }
+        .alloc-row .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .insight-list { list-style:none; margin:12px 0; display:flex; flex-direction:column; gap:6px; }
+        .insight-list li { font-size:0.84rem; padding:8px 12px; border-radius:10px; background:rgba(79,172,254,0.08); border:1px solid rgba(79,172,254,0.2); }
+        .insight-list.warn li { background:rgba(255,209,102,0.08); border-color:rgba(255,209,102,0.3); }
+        .week-title { font-size:0.8rem; font-weight:700; color:var(--secondary); text-transform:uppercase; letter-spacing:.06em; margin:18px 0 10px; }
+        .plan-day { background:rgba(255,255,255,0.035); border:1px solid var(--card-border); border-radius:14px; padding:14px; }
+        .plan-day.today { border-color:rgba(0,208,132,0.55); box-shadow:0 0 0 1px rgba(0,208,132,0.25); }
+        .plan-day-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
+        .plan-day-head .d { font-weight:700; font-size:0.9rem; }
+        .plan-day-head .h { font-size:0.75rem; color:var(--text-muted); }
+        .phase { font-size:0.66rem; font-weight:700; padding:3px 8px; border-radius:20px; text-transform:uppercase; letter-spacing:.05em; }
+        .phase.learning { background:rgba(108,99,255,0.2); color:#a9a4ff; }
+        .phase.revision { background:rgba(240,147,251,0.18); color:var(--secondary); }
+        .phase.light { background:rgba(0,208,132,0.15); color:var(--success); }
+        .day-note { font-size:0.74rem; color:var(--text-muted); margin:4px 0; }
+        .exam-badge { display:inline-block; font-size:0.74rem; font-weight:700; color:#1a1825; background:var(--warning); padding:2px 8px; border-radius:6px; margin:2px 4px 4px 0; }
+        .sess { display:grid; grid-template-columns:86px 1fr; gap:8px; padding:7px 0; border-top:1px dashed rgba(255,255,255,0.07); cursor:pointer; }
+        .sess:first-of-type { border-top:none; }
+        .sess .t { font-size:0.74rem; color:var(--text-muted); font-variant-numeric:tabular-nums; padding-top:2px; }
+        .sess .s { font-size:0.84rem; font-weight:600; }
+        .sess .l { font-size:0.76rem; color:var(--text-muted); margin-top:2px; line-height:1.45; }
+        .sess.done .s, .sess.done .l { text-decoration:line-through; opacity:.5; }
+        .kind { font-size:0.62rem; font-weight:700; padding:1px 6px; border-radius:5px; margin-right:6px; text-transform:uppercase; vertical-align:middle; }
+        .kind.learn { background:rgba(108,99,255,0.25); color:#b8b3ff; }
+        .kind.revision { background:rgba(240,147,251,0.2); color:var(--secondary); }
+        .kind.review { background:rgba(79,172,254,0.2); color:var(--accent); }
+        .kind.practice { background:rgba(0,208,132,0.18); color:var(--success); }
+        .kind.mock { background:rgba(255,209,102,0.22); color:var(--warning); }
+        .plan-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:12px; }
+        .plan-actions { display:flex; gap:10px; flex-wrap:wrap; margin:14px 0 4px; }
+
         @media(max-width:768px) {
             .app-shell { padding:12px; gap:14px; }
+            .alloc-row { grid-template-columns:90px 1fr 70px; }
             .header { flex-wrap:wrap; gap:12px; }
             .logo h1 { font-size:1.25rem; }
             .chat-messages { height:300px; }
@@ -963,6 +1056,23 @@
                     </button>
                 </div>
 
+                <div class="doc-toolbar">
+                    <label class="text-muted" for="summaryMode" style="font-size:0.8rem;">Summary style:</label>
+                    <select id="summaryMode" title="Choose how the AI should summarize">
+                        <option value="detailed" selected>📘 Detailed (full, section-by-section)</option>
+                        <option value="key_points">📌 Key points (complete bullet list)</option>
+                        <option value="exam_notes">🎯 Exam notes + flashcards + Q&amp;A</option>
+                        <option value="brief">⚡ Brief overview</option>
+                    </select>
+                    <button class="btn btn-ghost btn-sm" id="showTextBtn" onclick="showExtractedText()" style="display:none;">
+                        <i class="fas fa-file-alt"></i> Show extracted text
+                    </button>
+                    <button class="btn btn-ghost btn-sm" id="downloadSummaryBtn" onclick="downloadSummary()" style="display:none;">
+                        <i class="fas fa-download"></i> Download summary
+                    </button>
+                </div>
+                <div class="doc-stats" id="docStats"></div>
+
                 <div id="extractedTextBox" class="extracted-text-box" style="display:none;">
                     <div class="text-muted" style="text-align:center;padding:30px;">
                         <i class="fas fa-file-alt" style="font-size:2rem;opacity:.3;display:block;margin-bottom:10px;"></i>
@@ -979,7 +1089,7 @@
                     <ul style="font-size:0.85rem;color:var(--text-muted);line-height:2;padding-left:18px;">
                         <li>Upload a PDF from your computer</li>
                         <li>Click <b style="color:var(--text)">Extract Text</b> to read it</li>
-                        <li>Click <b style="color:var(--text)">Summarize</b> for an AI summary</li>
+                        <li>Pick a <b style="color:var(--text)">Summary style</b> and click <b style="color:var(--text)">Summarize</b></li>
                         <li>Click <b style="color:var(--text)">Chat with PDF</b> to ask questions about it in the chat</li>
                         <li>Download the extracted text as a file</li>
                     </ul>
@@ -987,7 +1097,7 @@
                 <div class="card">
                     <div class="card-accent-line"></div>
                     <div class="card-title"><i class="fas fa-star icon-orange"></i> Tips</div>
-                    <p class="text-muted" style="line-height:1.7;">For best results, use text-based PDFs (not scanned images). Maximum context size is ~8000 characters when chatting with the PDF.</p>
+                    <p class="text-muted" style="line-height:1.7;">For best results, use text-based PDFs (not scanned images). The <b style="color:var(--text)">whole document</b> is used when you chat with it; very large documents automatically use smart retrieval of the most relevant pages. Answers cite page numbers.</p>
                 </div>
             </div>
         </div>
@@ -1027,37 +1137,105 @@
     <!-- ══════════════════════════════════ -->
     <div class="tab-panel" id="panel-plan">
         <div class="two-col">
+            <div style="display:flex;flex-direction:column;gap:16px;min-width:0;">
             <div class="card">
                 <div class="card-accent-line"></div>
-                <div class="card-title"><i class="fas fa-route icon-pink"></i> Study Plan Generator</div>
+                <div class="card-title"><i class="fas fa-route icon-pink"></i> Smart Study Planner</div>
 
-                <div class="plan-form">
+                <div class="section-label">Exam &amp; availability</div>
+                <div class="plan-form-3">
                     <div class="form-group">
-                        <label>Days Until Exam</label>
-                        <input type="number" id="planDays" class="form-input" placeholder="e.g. 14" min="1" max="90">
+                        <label for="planExam">Exam / Goal</label>
+                        <input type="text" id="planExam" class="form-input" placeholder="e.g. Semester Finals">
                     </div>
                     <div class="form-group">
-                        <label>Exam / Goal Name</label>
-                        <input type="text" id="planExam" class="form-input" placeholder="e.g. Final Exam">
+                        <label for="planExamDate">Exam date</label>
+                        <input type="date" id="planExamDate" class="form-input" onchange="syncDaysFromDate()">
                     </div>
-                    <div class="form-group" style="grid-column:1/-1;">
-                        <label>Subjects / Topics (comma-separated)</label>
-                        <input type="text" id="planTopics" class="form-input" placeholder="e.g. Mathematics, Physics, Chemistry, Biology">
+                    <div class="form-group">
+                        <label for="planDays">or Days until exam</label>
+                        <input type="number" id="planDays" class="form-input" placeholder="e.g. 14" min="1" max="365" oninput="syncDateFromDays()">
                     </div>
+                    <div class="form-group">
+                        <label for="planHours">Weekday study hours</label>
+                        <input type="number" id="planHours" class="form-input" value="4" min="0.5" max="16" step="0.5">
+                    </div>
+                    <div class="form-group">
+                        <label for="planWeekendHours">Weekend study hours</label>
+                        <input type="number" id="planWeekendHours" class="form-input" value="6" min="0" max="16" step="0.5">
+                    </div>
+                    <div class="form-group">
+                        <label for="planPeak">Best focus time</label>
+                        <select id="planPeak" class="plan-select">
+                            <option value="morning">🌅 Morning</option>
+                            <option value="afternoon">☀️ Afternoon</option>
+                            <option value="evening">🌆 Evening</option>
+                            <option value="night">🌙 Night</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="planWinStart">Study window from</label>
+                        <input type="time" id="planWinStart" class="form-input" value="08:00">
+                    </div>
+                    <div class="form-group">
+                        <label for="planWinEnd">Study window to</label>
+                        <input type="time" id="planWinEnd" class="form-input" value="22:00">
+                    </div>
+                    <div class="form-group">
+                        <label for="planSession">Session / break</label>
+                        <select id="planSession" class="plan-select">
+                            <option value="25-5">25 / 5 min (Pomodoro)</option>
+                            <option value="45-15">45 / 15 min</option>
+                            <option value="50-10" selected>50 / 10 min</option>
+                            <option value="60-10">60 / 10 min</option>
+                            <option value="90-15">90 / 15 min (deep work)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="planLightDay">Light day (40% load)</label>
+                        <select id="planLightDay" class="plan-select">
+                            <option value="">None</option>
+                            <option>Monday</option><option>Tuesday</option><option>Wednesday</option>
+                            <option>Thursday</option><option>Friday</option><option>Saturday</option>
+                            <option selected>Sunday</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="planStart">Start date</label>
+                        <input type="date" id="planStart" class="form-input">
+                    </div>
+                </div>
+
+                <div class="section-label">
+                    <span>Subjects</span>
+                    <span style="text-transform:none;font-weight:500;letter-spacing:0;">Priority = exam weightage · Confidence = how well you know it</span>
+                </div>
+                <div id="subjectRows"></div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                    <button class="btn btn-ghost btn-sm" onclick="addSubjectRow()"><i class="fas fa-plus"></i> Add subject</button>
+                    <button class="btn btn-ghost btn-sm" id="suggestTopicsBtn" onclick="suggestTopics()"><i class="fas fa-wand-magic-sparkles"></i> AI: suggest topics</button>
+                </div>
+
+                <div class="check-row">
+                    <label><input type="checkbox" id="planRespectTT" checked> Avoid my weekly timetable commitments</label>
+                    <label><input type="checkbox" id="planAiTopics" checked> Auto-split subjects without topics (AI)</label>
                 </div>
 
                 <button class="btn btn-primary" id="generatePlanBtn" onclick="generateStudyPlan()">
-                    <i class="fas fa-magic"></i> Generate Plan
+                    <i class="fas fa-magic"></i> Generate Smart Plan
                 </button>
+            </div>
 
-                <div class="divider"></div>
-
+            <div class="card" id="planOutputCard">
+                <div class="card-accent-line"></div>
+                <div class="card-title"><i class="fas fa-calendar-check icon-purple"></i> Your Plan</div>
                 <div id="planOutput" style="min-height:100px;">
                     <div class="chat-empty" style="min-height:120px;">
                         <i class="fas fa-route" style="font-size:2.5rem;"></i>
-                        <p>Fill in the form above and generate your plan!</p>
+                        <p>Add your subjects and generate an optimised, time-blocked plan.</p>
                     </div>
                 </div>
+            </div>
             </div>
 
             <!-- Recommendation sidebar -->
@@ -1074,10 +1252,17 @@
                 </div>
                 <div class="card">
                     <div class="card-accent-line"></div>
-                    <div class="card-title"><i class="fas fa-calendar-alt icon-blue"></i> Quick Tip</div>
-                    <p class="text-muted" style="line-height:1.7;font-size:0.85rem;">
-                        After generating your plan, set up your <b style="color:var(--text)">Timetable</b> with daily time slots. StudyBuddy will then recommend exactly what to study and when!
-                    </p>
+                    <div class="card-title"><i class="fas fa-brain icon-blue"></i> How the planner thinks</div>
+                    <ul style="font-size:0.82rem;color:var(--text-muted);line-height:1.7;padding-left:18px;">
+                        <li><b style="color:var(--text)">Weighting:</b> priority × difficulty × (low confidence ⇒ more time)</li>
+                        <li><b style="color:var(--text)">Deadlines:</b> subjects with earlier exams are front-loaded (least-laxity scheduling)</li>
+                        <li><b style="color:var(--text)">Energy:</b> hardest subjects go into your best focus hours</li>
+                        <li><b style="color:var(--text)">Interleaving:</b> subjects rotate daily; max 2 back-to-back sessions</li>
+                        <li><b style="color:var(--text)">Spaced repetition:</b> recall reviews +1, +3, +7 days after learning</li>
+                        <li><b style="color:var(--text)">Final phase:</b> revision, past papers &amp; a timed mock before each exam</li>
+                        <li><b style="color:var(--text)">Real time:</b> skips your timetable commitments, adds breaks &amp; light days</li>
+                    </ul>
+                    <p class="text-muted" style="font-size:0.78rem;margin-top:8px;">Tip: click a session to mark it done ✓</p>
                 </div>
             </div>
         </div>
@@ -1149,6 +1334,8 @@ const state = {
     chatHistory: [],        // [{role, text, time}]
     timetable: {},          // { "Monday": {"08:00": "Maths"} }
     lastAiText: '',
+    lastSummary: '',
+    plan: null,             // last generated smart study plan
 };
 
 // Timetable config
@@ -1183,7 +1370,8 @@ function toast(msg, type='success') {
     const el = document.createElement('div');
     el.className = `toast ${type}`;
     const icon = type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle';
-    el.innerHTML = `<i class="fas fa-${icon}"></i> <span>${msg}</span>`;
+    el.innerHTML = `<i class="fas fa-${icon}"></i> <span></span>`;
+    el.querySelector('span').textContent = msg;   // never inject server/user text as HTML
     container.appendChild(el);
     setTimeout(() => {
         el.classList.add('fade-out');
@@ -1210,10 +1398,11 @@ function appendMessage(role, text) {
     const avatarIcon = role === 'user' ? 'fa-user' : 'fa-robot';
     const time = getTime();
 
+    const body = role === 'ai' ? renderMarkdown(text) : escapeHtml(text);
     row.innerHTML = `
         <div class="msg-avatar"><i class="fas ${avatarIcon}"></i></div>
-        <div>
-            <div class="msg-bubble">${escapeHtml(text)}</div>
+        <div style="min-width:0;max-width:100%;">
+            <div class="msg-bubble${role === 'ai' ? ' md' : ''}">${body}</div>
             <div class="msg-time">${time}</div>
         </div>`;
 
@@ -1264,13 +1453,15 @@ async function sendMessage() {
     btn.disabled = true;
 
     try {
+        // previous turns (excluding the message just added) so follow-up questions keep context
+        const history = state.chatHistory.slice(0, -1).slice(-10).map(m => ({ role: m.role, text: m.text }));
         let endpoint, body;
         if (state.pdfMode && state.pdfText) {
             endpoint = '/chat_with_pdf';
-            body = JSON.stringify({ question: message, context: state.pdfText });
+            body = JSON.stringify({ question: message, context: state.pdfText, doc_name: state.pdfName, history });
         } else {
             endpoint = '/chat';
-            body = JSON.stringify({ question: message });
+            body = JSON.stringify({ question: message, history });
         }
 
         const res = await fetch(endpoint, {
@@ -1291,7 +1482,35 @@ async function sendMessage() {
 }
 
 function escapeHtml(str) {
-    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+    return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/\n/g,'<br>');
+}
+
+// Render AI Markdown (headings, lists, tables, code) safely; falls back to plain text.
+function renderMarkdown(md) {
+    try {
+        if (window.marked && window.DOMPurify) {
+            return DOMPurify.sanitize(marked.parse(String(md ?? ''), { gfm: true, breaks: true }));
+        }
+    } catch (e) { /* fall through */ }
+    return escapeHtml(md);
+}
+
+// Strip Markdown symbols so text-to-speech reads naturally.
+function plainText(md) {
+    return String(md || '')
+        .replace(/```[\s\S]*?```/g, ' code block omitted. ')
+        .replace(/[#*_`>|]+/g, ' ')
+        .replace(/\[(.*?)\]\(.*?\)/g, '$1')
+        .replace(/^\s*[-•]\s+/gm, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+}
+
+function speak(text) {
+    speechSynthesis.cancel();   // stop anything already being read
+    const utt = new SpeechSynthesisUtterance(plainText(text).substring(0, 8000));
+    utt.rate = 0.95;
+    speechSynthesis.speak(utt);
 }
 
 function updatePdfMode() {
@@ -1333,9 +1552,7 @@ function downloadChat() {
 
 function speakLastResponse() {
     if (!state.lastAiText) { toast('No AI response to speak', 'error'); return; }
-    const utt = new SpeechSynthesisUtterance(state.lastAiText);
-    utt.rate = 0.9;
-    speechSynthesis.speak(utt);
+    speak(state.lastAiText);
     toast('Reading aloud...');
 }
 
@@ -1346,10 +1563,10 @@ async function summarizeCurrentChat() {
         const res = await fetch('/summarize', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: state.lastAiText })
+            body: JSON.stringify({ text: state.lastAiText, mode: 'key_points' })
         });
         const data = await res.json();
-        appendMessage('ai', '📝 Summary:\n' + (data.summary || 'No summary returned.'));
+        appendMessage('ai', '### 📝 Summary\n\n' + (data.summary || 'No summary returned.'));
         toast('Summarized!');
     } catch { toast('Summarize failed', 'error'); }
 }
@@ -1413,7 +1630,16 @@ async function extractText() {
         if (data.text) {
             state.pdfText = data.text;
             state.pdfName = file.name;
+            state.lastSummary = '';
+            box.classList.remove('md');
             box.textContent = data.text;
+            const st = data.stats || {};
+            document.getElementById('docStats').textContent =
+                `${st.pages ? st.pages + ' pages · ' : ''}${(st.words || 0).toLocaleString()} words · ` +
+                (st.mode === 'retrieval' ? 'large document: smart retrieval will be used for Q&A'
+                                         : 'the full document will be used for Q&A');
+            document.getElementById('showTextBtn').style.display = 'none';
+            document.getElementById('downloadSummaryBtn').style.display = 'none';
             // Show PDF toggle bar in chat
             document.getElementById('pdfToggleBar').style.display = 'flex';
             document.getElementById('pdfToggleName').textContent = file.name;
@@ -1434,33 +1660,60 @@ async function extractText() {
 async function summarizeExtracted() {
     if (!state.pdfText) { toast('Extract text first', 'error'); return; }
     const btn = document.getElementById('summarizeBtn');
+    const mode = document.getElementById('summaryMode').value;
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> Summarizing...';
+    const box = document.getElementById('extractedTextBox');
+    box.style.display = 'block';
+    box.style.maxHeight = '640px';
+    box.classList.remove('md');
+    box.innerHTML = '<div class="skeleton" style="height:20px;margin-bottom:8px;"></div><div class="skeleton" style="height:20px;width:85%;margin-bottom:8px;"></div><div class="skeleton" style="height:20px;width:70%;margin-bottom:8px;"></div><div class="text-muted" style="margin-top:10px;">Reading the whole document and writing a complete summary — long documents can take a minute…</div>';
 
     try {
         const res = await fetch('/summarize', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: state.pdfText })
+            body: JSON.stringify({ text: state.pdfText, mode })
         });
         const data = await res.json();
-        const box = document.getElementById('extractedTextBox');
-        box.style.display = 'block';
-        box.textContent = '📝 AI SUMMARY:\n\n' + (data.summary || 'No summary returned.');
-        toast('Summarized!');
-    } catch { toast('Summarize failed', 'error'); }
+        state.lastSummary = data.summary || '';
+        box.classList.add('md');
+        box.innerHTML = renderMarkdown(state.lastSummary || 'No summary returned.');
+        box.scrollTop = 0;
+        document.getElementById('showTextBtn').style.display = '';
+        document.getElementById('downloadSummaryBtn').style.display = res.ok ? '' : 'none';
+        res.ok ? toast('Summarized!') : toast('Summarize failed', 'error');
+    } catch {
+        box.textContent = 'Server error while summarizing.';
+        toast('Summarize failed', 'error');
+    }
 
     btn.disabled = false;
     btn.innerHTML = '<i class="fas fa-compress-alt"></i> Summarize';
 }
 
 function speakExtracted() {
-    const text = state.pdfText || document.getElementById('extractedTextBox').textContent;
-    if (!text || text.includes('Extracted text will appear')) { toast('No text to speak', 'error'); return; }
-    const utt = new SpeechSynthesisUtterance(text.substring(0, 3000));
-    utt.rate = 0.9;
-    speechSynthesis.speak(utt);
+    // read whatever is on screen: the summary if one is shown, else the extracted text
+    const box = document.getElementById('extractedTextBox');
+    const text = box.classList.contains('md') ? state.lastSummary : state.pdfText;
+    if (!text) { toast('No text to speak', 'error'); return; }
+    speak(text);
     toast('Reading aloud...');
+}
+
+function showExtractedText() {
+    const box = document.getElementById('extractedTextBox');
+    box.classList.remove('md');
+    box.style.maxHeight = '';
+    box.textContent = state.pdfText;
+    document.getElementById('showTextBtn').style.display = 'none';
+}
+
+function downloadSummary() {
+    if (!state.lastSummary) { toast('No summary yet', 'error'); return; }
+    const base = (state.pdfName || 'document').replace(/\.pdf$/i, '');
+    downloadBlob(state.lastSummary, `${base}-summary.md`);
+    toast('Summary downloaded!');
 }
 
 function downloadExtracted() {
@@ -1606,71 +1859,348 @@ document.getElementById('ttModalOverlay').addEventListener('click', function(e) 
 });
 
 // ═══════════════════════════════════════════════════════════════
-//                   STUDY PLAN
+//                   SMART STUDY PLAN
 // ═══════════════════════════════════════════════════════════════
+const SUBJECT_COLORS = ['#6c63ff','#f093fb','#4facfe','#00d084','#ffd166','#f5576c','#00f2fe','#b388ff','#ff9f43','#2ecc71'];
+const LEVELS = {
+    priority:   ['1 · Low','2','3 · Medium','4','5 · Critical'],
+    difficulty: ['1 · Very easy','2 · Easy','3 · Medium','4 · Hard','5 · Very hard'],
+    confidence: ['1 · Not started','2 · Weak','3 · Okay','4 · Good','5 · Mastered'],
+};
+const KIND_LABEL = { learn:'Learn', revision:'Revise', review:'Review', practice:'Drill', mock:'Mock test' };
+
+function isoDate(d) {
+    const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+    return z.toISOString().slice(0, 10);
+}
+function todayIso() { return isoDate(new Date()); }
+
+function levelSelect(cls, value) {
+    return `<select class="plan-select ${cls}">` +
+        LEVELS[cls].map((lbl, i) => `<option value="${i + 1}" ${i + 1 === value ? 'selected' : ''}>${lbl}</option>`).join('') +
+        '</select>';
+}
+
+function addSubjectRow(s = {}) {
+    const wrap = document.getElementById('subjectRows');
+    const row = document.createElement('div');
+    row.className = 'subject-row';
+    row.innerHTML = `
+        <div class="name-field"><label>Subject</label><input class="form-input s-name" placeholder="e.g. Mathematics" maxlength="60"></div>
+        <div><label>Priority</label>${levelSelect('priority', s.priority || 3)}</div>
+        <div><label>Difficulty</label>${levelSelect('difficulty', s.difficulty || 3)}</div>
+        <div><label>Confidence</label>${levelSelect('confidence', s.confidence || 3)}</div>
+        <div><label>Own exam date</label><input type="date" class="form-input s-exam" title="Optional: if this subject's exam is earlier"></div>
+        <div><label>Hours needed</label><input type="number" class="form-input s-hours" min="0.5" step="0.5" placeholder="auto"></div>
+        <div><button class="icon-btn" title="Remove subject" onclick="this.closest('.subject-row').remove()"><i class="fas fa-times"></i></button></div>
+        <div class="topics-field"><label>Topics / chapters in study order (optional, separated by ; or ,)</label>
+            <input class="form-input s-topics" placeholder="e.g. Limits; Derivatives; Integrals — leave empty to let AI split it"></div>`;
+    row.querySelector('.s-name').value = s.name || '';
+    row.querySelector('.s-exam').value = s.exam_date || '';
+    row.querySelector('.s-hours').value = s.hours || '';
+    row.querySelector('.s-topics').value = Array.isArray(s.topics) ? s.topics.join('; ') : (s.topics || '');
+    row.querySelector('.s-exam').min = todayIso();
+    wrap.appendChild(row);
+}
+
+function readSubjects() {
+    return [...document.querySelectorAll('#subjectRows .subject-row')].map(r => ({
+        name: r.querySelector('.s-name').value.trim(),
+        priority: +r.querySelector('.priority').value,
+        difficulty: +r.querySelector('.difficulty').value,
+        confidence: +r.querySelector('.confidence').value,
+        exam_date: r.querySelector('.s-exam').value || null,
+        hours: r.querySelector('.s-hours').value ? +r.querySelector('.s-hours').value : null,
+        topics: r.querySelector('.s-topics').value.trim(),
+    })).filter(s => s.name);
+}
+
+function syncDaysFromDate() {
+    const v = document.getElementById('planExamDate').value;
+    const start = document.getElementById('planStart').value || todayIso();
+    if (!v) return;
+    const days = Math.round((new Date(v) - new Date(start)) / 86400000);
+    document.getElementById('planDays').value = days > 0 ? days : '';
+}
+function syncDateFromDays() {
+    const n = parseInt(document.getElementById('planDays').value);
+    const start = new Date(document.getElementById('planStart').value || todayIso());
+    if (!n || n < 1) return;
+    start.setDate(start.getDate() + n);
+    document.getElementById('planExamDate').value = isoDate(start);
+}
+
+function readPlanForm() {
+    const [session, brk] = document.getElementById('planSession').value.split('-').map(Number);
+    return {
+        exam_name: document.getElementById('planExam').value.trim(),
+        exam_date: document.getElementById('planExamDate').value || null,
+        days_left: parseInt(document.getElementById('planDays').value) || null,
+        start_date: document.getElementById('planStart').value || todayIso(),
+        daily_hours: parseFloat(document.getElementById('planHours').value) || 4,
+        weekend_hours: parseFloat(document.getElementById('planWeekendHours').value),
+        peak_time: document.getElementById('planPeak').value,
+        window_start: document.getElementById('planWinStart').value || '08:00',
+        window_end: document.getElementById('planWinEnd').value || '22:00',
+        session_minutes: session, break_minutes: brk,
+        light_day: document.getElementById('planLightDay').value || null,
+        respect_timetable: document.getElementById('planRespectTT').checked,
+        ai_topics: document.getElementById('planAiTopics').checked,
+        subjects: readSubjects(),
+    };
+}
+
+function fillPlanForm(inp) {
+    if (!inp) return;
+    const set = (id, v) => { if (v !== undefined && v !== null && v !== '') document.getElementById(id).value = v; };
+    set('planExam', inp.exam_name); set('planExamDate', inp.exam_date); set('planDays', inp.days_left);
+    set('planHours', inp.daily_hours); set('planWeekendHours', inp.weekend_hours); set('planPeak', inp.peak_time);
+    set('planWinStart', inp.window_start); set('planWinEnd', inp.window_end);
+    if (inp.session_minutes) set('planSession', `${inp.session_minutes}-${inp.break_minutes}`);
+    document.getElementById('planLightDay').value = inp.light_day || '';
+    if (inp.exam_date) syncDaysFromDate();
+    if (Array.isArray(inp.subjects) && inp.subjects.length) {
+        document.getElementById('subjectRows').innerHTML = '';
+        inp.subjects.forEach(s => addSubjectRow(typeof s === 'string' ? { name: s } : s));
+    }
+}
+
+async function suggestTopics() {
+    const subjects = readSubjects();
+    const names = subjects.filter(s => !s.topics).map(s => s.name);
+    if (!names.length) { toast('Add subjects with an empty topics field first', 'error'); return; }
+    const btn = document.getElementById('suggestTopicsBtn');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Thinking...';
+    try {
+        const res = await fetch('/suggest_topics', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ subjects: names, exam: document.getElementById('planExam').value })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'failed');
+        document.querySelectorAll('#subjectRows .subject-row').forEach(r => {
+            const name = r.querySelector('.s-name').value.trim();
+            const t = (data.topics || {})[name];
+            if (t && !r.querySelector('.s-topics').value.trim()) r.querySelector('.s-topics').value = t.join('; ');
+        });
+        toast('Topics suggested — edit them if needed');
+    } catch (e) { toast('Could not suggest topics: ' + e.message, 'error'); }
+    btn.disabled = false; btn.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i> AI: suggest topics';
+}
+
 async function generateStudyPlan() {
-    const days = parseInt(document.getElementById('planDays').value);
-    const topicsRaw = document.getElementById('planTopics').value;
-    const examName = document.getElementById('planExam').value.trim();
-
-    if (!days || days < 1) { toast('Enter valid number of days', 'error'); return; }
-    if (!topicsRaw.trim()) { toast('Enter at least one topic', 'error'); return; }
-
-    const topics = topicsRaw.split(',').map(t => t.trim()).filter(Boolean);
-    if (!topics.length) { toast('Enter valid topics', 'error'); return; }
+    const payload = readPlanForm();
+    if (!payload.exam_date && !payload.days_left && !payload.subjects.some(s => s.exam_date)) {
+        toast('Enter the exam date or days until the exam', 'error'); return;
+    }
+    if (!payload.subjects.length) { toast('Add at least one subject', 'error'); return; }
 
     const btn = document.getElementById('generatePlanBtn');
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> Generating...';
-
+    btn.innerHTML = '<span class="spinner"></span> Analysing &amp; optimising...';
     document.getElementById('planOutput').innerHTML = `
-        <div class="skeleton" style="height:80px;margin-bottom:10px;border-radius:12px;"></div>
-        <div class="skeleton" style="height:80px;margin-bottom:10px;border-radius:12px;"></div>
-        <div class="skeleton" style="height:80px;border-radius:12px;"></div>`;
+        <div class="skeleton" style="height:70px;margin-bottom:10px;border-radius:12px;"></div>
+        <div class="skeleton" style="height:120px;margin-bottom:10px;border-radius:12px;"></div>
+        <div class="skeleton" style="height:180px;border-radius:12px;"></div>`;
 
     try {
-        const res = await fetch('/get_routine', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ days_left: days, topics })
+        const res = await fetch('/generate_plan', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
         });
         const data = await res.json();
-
-        if (data.error) {
-            document.getElementById('planOutput').textContent = data.error;
-            toast(data.error, 'error');
+        if (!res.ok || data.error) {
+            document.getElementById('planOutput').innerHTML = `<div class="text-muted">⚠️ ${escapeHtml(data.error || 'Could not generate plan')}</div>`;
+            toast(data.error || 'Could not generate plan', 'error');
         } else {
-            const routineArr = data.routine || [];
-            if (!routineArr.length) {
-                document.getElementById('planOutput').textContent = 'No plan generated.';
-            } else {
-                let html = '';
-                if (examName) html += `<div style="font-size:.85rem;color:var(--text-muted);margin-bottom:14px;font-weight:600;">🎯 Goal: ${escapeHtml(examName)}</div>`;
-                html += '<div class="plan-cards">';
-                routineArr.forEach((line, i) => {
-                    // parse "📅 DD Mon YYYY → Study: Topic"
-                    const parts = line.split('→');
-                    const dateStr = parts[0] ? parts[0].replace('📅','').trim() : `Day ${i+1}`;
-                    const topicStr = parts[1] ? parts[1].replace('Study:','').trim() : line;
-                    html += `
-                        <div class="plan-day-card">
-                            <div class="day-num">Day ${i+1}</div>
-                            <div class="day-topic">${escapeHtml(topicStr)}</div>
-                            <div class="day-date">${escapeHtml(dateStr)}</div>
-                        </div>`;
+            state.plan = data;
+            // show AI-generated topics in the form so the student can refine them
+            (data.input?.subjects || []).forEach(s => {
+                if (!s.ai_topics) return;
+                document.querySelectorAll('#subjectRows .subject-row').forEach(r => {
+                    if (r.querySelector('.s-name').value.trim() === s.name && !r.querySelector('.s-topics').value.trim())
+                        r.querySelector('.s-topics').value = (s.topics || []).join('; ');
                 });
-                html += '</div>';
-                document.getElementById('planOutput').innerHTML = html;
-                toast('Study plan generated! 🎓');
-            }
+            });
+            renderPlan(data);
+            toast('Smart study plan ready! 🎓');
+            fetchRecommendation(false);
+            document.getElementById('planOutputCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
     } catch (err) {
         document.getElementById('planOutput').textContent = 'Server error. Make sure Flask is running.';
         toast('Failed to generate plan', 'error');
     }
-
     btn.disabled = false;
-    btn.innerHTML = '<i class="fas fa-magic"></i> Generate Plan';
+    btn.innerHTML = '<i class="fas fa-magic"></i> Generate Smart Plan';
+}
+
+// ── done-state for sessions (per browser) ──
+function doneKey(date, start) { return `sb-done:${date}:${start}`; }
+function isDone(date, start) { try { return localStorage.getItem(doneKey(date, start)) === '1'; } catch { return false; } }
+function toggleDone(el, date, start) {
+    const now = !el.classList.contains('done');
+    el.classList.toggle('done', now);
+    try { now ? localStorage.setItem(doneKey(date, start), '1') : localStorage.removeItem(doneKey(date, start)); } catch {}
+}
+
+function renderPlan(plan) {
+    const out = document.getElementById('planOutput');
+    if (!plan || !plan.days) { return; }
+    const S = plan.summary;
+    const colors = {};
+    plan.subjects.forEach((s, i) => colors[s.name] = SUBJECT_COLORS[i % SUBJECT_COLORS.length]);
+    const maxShare = Math.max(...plan.subjects.map(s => s.share), 1);
+    const today = todayIso();
+
+    let html = '';
+    if (plan.exam_name) html += `<div style="font-size:.9rem;font-weight:700;margin-bottom:12px;">🎯 ${escapeHtml(plan.exam_name)} — ${escapeHtml(S.exam_date)}</div>`;
+    html += `<div class="plan-stats">
+        <div class="plan-stat"><b>${S.study_days}</b><span>Study days</span></div>
+        <div class="plan-stat"><b>${S.total_hours}h</b><span>Total study</span></div>
+        <div class="plan-stat"><b>${S.avg_hours_per_day}h</b><span>Avg / day</span></div>
+        <div class="plan-stat"><b>${S.sessions}</b><span>Sessions</span></div>
+        <div class="plan-stat"><b>${S.review_sessions}</b><span>Spaced reviews</span></div>
+        <div class="plan-stat"><b>${S.mock_tests}</b><span>Mock tests</span></div>
+    </div>`;
+
+    html += '<div class="section-label">Time allocation</div>';
+    plan.subjects.forEach(s => {
+        const tip = `Priority ${s.priority} · Difficulty ${s.difficulty} · Confidence ${s.confidence} · Exam ${s.exam_date}` +
+                    (s.topics ? ` · ${s.topics_covered}/${s.topics} topics covered` : '');
+        html += `<div class="alloc-row" title="${escapeHtml(tip)}">
+            <div class="name"><span style="color:${colors[s.name]};">●</span> ${escapeHtml(s.name)}</div>
+            <div class="alloc-bar"><div style="width:${(s.share / maxShare * 100).toFixed(1)}%;background:${colors[s.name]};"></div></div>
+            <div class="meta">${s.hours}h · ${s.share}%</div>
+        </div>`;
+    });
+
+    if (plan.insights?.length) html += '<ul class="insight-list">' + plan.insights.map(t => `<li>💡 ${escapeHtml(t)}</li>`).join('') + '</ul>';
+    if (plan.warnings?.length) html += '<ul class="insight-list warn">' + plan.warnings.map(t => `<li>⚠️ ${escapeHtml(t)}</li>`).join('') + '</ul>';
+
+    html += `<div class="plan-actions">
+        <button class="btn btn-blue btn-sm" onclick="applyPlanToTimetable()"><i class="fas fa-calendar-plus"></i> Add next 7 days to Timetable</button>
+        <button class="btn btn-ghost btn-sm" onclick="downloadPlanIcs()"><i class="fas fa-calendar-alt"></i> Export to calendar (.ics)</button>
+        <button class="btn btn-ghost btn-sm" onclick="downloadPlanText()"><i class="fas fa-download"></i> Download (.txt)</button>
+    </div>`;
+
+    let week = -1;
+    plan.days.forEach((d, i) => {
+        const w = Math.floor(i / 7);
+        if (w !== week) {
+            if (week !== -1) html += '</div>';
+            week = w;
+            html += `<div class="week-title">Week ${w + 1}</div><div class="plan-grid">`;
+        }
+        const isToday = d.date === today;
+        html += `<div class="plan-day${isToday ? ' today' : ''}">
+            <div class="plan-day-head">
+                <div><div class="d">${isToday ? '⭐ Today · ' : ''}${escapeHtml(d.label)}</div>
+                     <div class="h">Day ${d.day_number} · ${d.total_hours}h</div></div>
+                ${d.phase && d.phase !== 'done' ? `<span class="phase ${d.phase}">${d.phase}</span>` : ''}
+            </div>`;
+        (d.events || []).forEach(e => html += `<span class="exam-badge">🎯 ${escapeHtml(e)}</span>`);
+        (d.notes || []).forEach(n => html += `<div class="day-note">• ${escapeHtml(n)}</div>`);
+        if (!d.sessions.length) html += `<div class="day-note">No study sessions.</div>`;
+        d.sessions.forEach(s => {
+            const color = colors[s.subject] || 'var(--accent)';
+            html += `<div class="sess${isDone(d.date, s.start) ? ' done' : ''}" onclick="toggleDone(this,'${d.date}','${s.start}')" title="Click to mark done">
+                <div class="t">${s.start}–${s.end}</div>
+                <div><div class="s"><span class="kind ${s.kind}">${KIND_LABEL[s.kind] || s.kind}</span><span style="color:${color};">${escapeHtml(s.subject)}</span></div>
+                <div class="l">${escapeHtml(s.label || '')}</div></div>
+            </div>`;
+        });
+        html += '</div>';
+    });
+    if (week !== -1) html += '</div>';
+    out.innerHTML = html;
+}
+
+// Put the next 7 days of the plan into the weekly timetable (fixed commitments are never overwritten).
+function applyPlanToTimetable() {
+    const plan = state.plan;
+    if (!plan) { toast('Generate a plan first', 'error'); return; }
+    const today = todayIso();
+    const days = plan.days.filter(d => d.date >= today && d.sessions.length).slice(0, 7);
+    if (!days.length) { toast('No upcoming plan days', 'error'); return; }
+    // remove entries from a previous plan (they start with 📖)
+    Object.keys(state.timetable).forEach(day => {
+        Object.keys(state.timetable[day]).forEach(t => { if (String(state.timetable[day][t]).startsWith('📖')) delete state.timetable[day][t]; });
+        if (!Object.keys(state.timetable[day]).length) delete state.timetable[day];
+    });
+    let added = 0, skipped = 0;
+    days.forEach(d => {
+        d.sessions.forEach(s => {
+            const slot = s.start.slice(0, 2) + ':00';
+            if (!TIME_SLOTS.includes(slot)) { skipped++; return; }
+            state.timetable[d.weekday] = state.timetable[d.weekday] || {};
+            if (state.timetable[d.weekday][slot]) { skipped++; return; }
+            const what = s.kind === 'review' ? 'Spaced review' : `${s.subject}${s.kind !== 'learn' ? ' (' + (KIND_LABEL[s.kind] || s.kind) + ')' : ''}`;
+            state.timetable[d.weekday][slot] = '📖 ' + what;
+            added++;
+        });
+    });
+    renderTimetable();
+    saveTimetable();
+    toast(`Added ${added} sessions to your timetable${skipped ? ` (${skipped} skipped: slot taken)` : ''}`);
+}
+
+function downloadPlanText() {
+    const plan = state.plan;
+    if (!plan) { toast('Generate a plan first', 'error'); return; }
+    let t = `STUDY PLAN${plan.exam_name ? ' — ' + plan.exam_name : ''}\nExam: ${plan.summary.exam_date} · ${plan.summary.total_hours}h total\n\n`;
+    t += 'ALLOCATION\n' + plan.subjects.map(s => `  ${s.name}: ${s.hours}h (${s.share}%)`).join('\n') + '\n\n';
+    t += 'INSIGHTS\n' + (plan.insights || []).map(x => '  • ' + x).join('\n') + '\n';
+    if (plan.warnings?.length) t += '\nWARNINGS\n' + plan.warnings.map(x => '  ! ' + x).join('\n') + '\n';
+    plan.days.forEach(d => {
+        t += `\n${d.label} — Day ${d.day_number} (${d.total_hours}h)${d.events?.length ? ' [' + d.events.join('; ') + ']' : ''}\n`;
+        d.sessions.forEach(s => t += `  ${s.start}-${s.end}  [${KIND_LABEL[s.kind] || s.kind}] ${s.subject} — ${s.label || ''}\n`);
+    });
+    downloadBlob(t, 'study-plan.txt');
+}
+
+function downloadPlanIcs() {
+    const plan = state.plan;
+    if (!plan) { toast('Generate a plan first', 'error'); return; }
+    const esc = s => String(s || '').replace(/[\\,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+    let ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//StudyBuddy//Study Plan//EN\r\n';
+    plan.days.forEach(d => d.sessions.forEach((s, i) => {
+        const day = d.date.replace(/-/g, '');
+        ics += 'BEGIN:VEVENT\r\n' +
+            `UID:${day}-${s.start.replace(':', '')}-${i}@studybuddy\r\nDTSTAMP:${stamp}\r\n` +
+            `DTSTART:${day}T${s.start.replace(':', '')}00\r\nDTEND:${day}T${s.end.replace(':', '')}00\r\n` +
+            `SUMMARY:${esc((KIND_LABEL[s.kind] || s.kind) + ': ' + s.subject)}\r\nDESCRIPTION:${esc(s.label)}\r\nEND:VEVENT\r\n`;
+    }));
+    ics += 'END:VCALENDAR\r\n';
+    const blob = new Blob([ics], { type: 'text/calendar' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'study-plan.ics'; a.click();
+    URL.revokeObjectURL(url);
+}
+
+async function loadSavedPlan() {
+    try {
+        const res = await fetch('/get_plan');
+        const plan = await res.json();
+        if (plan && plan.days && plan.summary && plan.summary.exam_date >= todayIso()) {
+            state.plan = plan;
+            fillPlanForm(plan.input);
+            renderPlan(plan);
+        }
+    } catch { /* silent */ }
+}
+
+function initPlanForm() {
+    document.getElementById('planStart').value = todayIso();
+    document.getElementById('planStart').min = todayIso();
+    document.getElementById('planExamDate').min = todayIso();
+    document.getElementById('planStart').addEventListener('change', syncDaysFromDate);
+    if (!document.querySelector('#subjectRows .subject-row')) {
+        addSubjectRow({ name: '', priority: 4, difficulty: 4, confidence: 2 });
+        addSubjectRow({ name: '' });
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1682,12 +2212,13 @@ async function fetchRecommendation(updateHeader = false) {
         const data = await res.json();
         const msg = data.message || 'No recommendation available.';
         const subject = data.recommendation;
+        const sourceNote = data.source === 'plan' ? ' <span style="font-size:.72rem;opacity:.7;">(from your study plan)</span>' : '';
 
         // Update sidebar in chat panel
         const sidebarEl = document.getElementById('sidebarRec');
         if (sidebarEl) {
             sidebarEl.innerHTML = subject
-                ? `<div style="font-size:1.1rem;font-weight:700;color:var(--text);margin-bottom:6px;">📚 ${escapeHtml(subject)}</div><div>${escapeHtml(msg)}</div>`
+                ? `<div style="font-size:1.1rem;font-weight:700;color:var(--text);margin-bottom:6px;">📚 ${escapeHtml(subject)}</div><div>${escapeHtml(msg)}${sourceNote}</div>`
                 : `<div>${escapeHtml(msg)}</div>`;
         }
 
@@ -1695,7 +2226,7 @@ async function fetchRecommendation(updateHeader = false) {
         const planRecEl = document.getElementById('planRec');
         if (planRecEl) {
             planRecEl.innerHTML = subject
-                ? `<div style="font-size:1.05rem;font-weight:700;color:var(--text);margin-bottom:6px;">📚 ${escapeHtml(subject)}</div><div style="color:var(--text-muted);">${escapeHtml(msg)}</div>`
+                ? `<div style="font-size:1.05rem;font-weight:700;color:var(--text);margin-bottom:6px;">📚 ${escapeHtml(subject)}</div><div style="color:var(--text-muted);">${escapeHtml(msg)}${sourceNote}</div>`
                 : `<div>${escapeHtml(msg)}</div>`;
         }
 
@@ -1750,11 +2281,34 @@ document.getElementById('ttModalInput').addEventListener('keydown', function(e) 
 // ═══════════════════════════════════════════════════════════════
 //                   INITIALIZATION
 // ═══════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════
+//                   STUDY-TIME TRACKER
+// Counts a minute of study time only while the tab is visible and the
+// student interacted in the last 3 minutes (feeds Study Time & Streak).
+// ═══════════════════════════════════════════════════════════════
+let lastActivity = Date.now();
+['mousemove','keydown','scroll','click','touchstart'].forEach(ev =>
+    window.addEventListener(ev, () => { lastActivity = Date.now(); }, { passive: true }));
+
+setInterval(async () => {
+    if (document.visibilityState !== 'visible' || Date.now() - lastActivity > 3 * 60 * 1000) return;
+    try {
+        await fetch('/record_study_time', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ minutes: 1 })
+        });
+        if (document.getElementById('panel-progress').classList.contains('active')) loadProgress();
+    } catch { /* offline - ignore */ }
+}, 60 * 1000);
+
 async function init() {
+    initPlanForm();
     await loadTimetable();
     renderTimetable();
     loadProgress();
+    loadSavedPlan();
     fetchRecommendation(false);
+    setInterval(() => fetchRecommendation(false), 5 * 60 * 1000);  // keep "now" up to date
 }
 
 init();

@@ -52,15 +52,15 @@ It acts as a personal AI study assistant — you can:
 
 | Feature | Description |
 |---------|-------------|
-| 💬 **AI Chatbot** | Ask any study question; answered by Google Gemini AI |
-| 📄 **PDF Chat** | Upload a PDF, extract its text, then ask questions specifically about that document |
-| 📝 **AI Summarize** | One-click AI summary of any extracted PDF text |
+| 💬 **AI Chatbot** | Ask any study question; get complete, detailed, Markdown-formatted answers (Gemini) with follow-up context |
+| 📄 **PDF Chat** | Ask questions about the **whole** PDF; answers cite page numbers. Very large PDFs use BM25 retrieval |
+| 📝 **AI Summarize** | 4 styles: Detailed (section-by-section), Key points, Exam notes + flashcards + Q&A, Brief |
 | 🔊 **Read Aloud** | Browser text-to-speech reads out AI responses |
 | ⬇️ **Download** | Download extracted text or chat history as `.txt` files |
 | 📅 **Weekly Timetable** | Visual Mon–Sun grid with hourly slots; click any cell to add a subject |
-| 🔔 **Smart Recommendation** | "What should I study now?" — based on your current day & time vs. your timetable |
-| 🗓️ **Study Plan Generator** | Enter days until exam + subjects → get a formatted day-by-day plan |
-| 📊 **Progress Tracker** | Tracks study time, documents uploaded, questions asked, and streak |
+| 🔔 **Smart Recommendation** | "What should I study now?" — uses today's study plan session first, then your timetable |
+| 🧠 **Smart Study Planner** | Priority/difficulty/confidence-aware, deadline-aware, time-blocked plan with spaced repetition, revision phase and mock tests |
+| 📊 **Progress Tracker** | Tracks active study time, documents uploaded, questions asked, and daily streak (all automatic) |
 
 ---
 
@@ -83,7 +83,8 @@ The UI is a **dark-themed, glassmorphic** design with:
 | **google-genai** | Google Gemini AI SDK — used for AI chat, PDF Q&A, and summarization |
 | **serpapi** | Google Search API — fallback for chat if Gemini fails |
 | **PyPDF2** | Extracts text content from uploaded PDF files |
-| **pyttsx3** | Offline text-to-speech (used in `chatbot_engine.py`) |
+| **pyttsx3** | Offline text-to-speech (only used by the standalone `chatbot_engine.py`) |
+| **python-dotenv** | Loads API keys from the git-ignored `.env` file |
 
 ### Frontend
 | Technology | Purpose |
@@ -93,6 +94,7 @@ The UI is a **dark-themed, glassmorphic** design with:
 | **Vanilla JavaScript** | All interaction logic — tab switching, API calls, timetable grid, etc. |
 | **Font Awesome 6** | Icons throughout the UI |
 | **Google Fonts (Inter)** | Clean, modern typography |
+| **marked + DOMPurify** | Renders AI answers as safe, formatted Markdown (headings, lists, tables, code) |
 
 ### Data Storage
 | File | What it Stores |
@@ -109,19 +111,21 @@ The UI is a **dark-themed, glassmorphic** design with:
 StudyBuddy-main/
 │
 ├── app.py                    ← Flask server (main entry point)
-├── pdf_extraction.py         ← PDF text extraction logic
-├── routine_planner.py        ← Study plan / routine generator
+├── ai_service.py             ← Gemini wrapper: retries, model fallback, auto-continue of long answers
+├── pdf_extraction.py         ← PDF extraction (page markers), chunking, BM25 retrieval
+├── routine_planner.py        ← Smart study-plan engine (scheduling algorithm)
 ├── chatbot_engine.py         ← Chatbot utilities (TTS, quiz, response generation)
 ├── pyq_analysis.py           ← Previous year questions keyword analyser
 │
 ├── Templates/
-│   ├── index.html            ← Main frontend (ALL tabs, all CSS, all JS in one file)
-│   └── Static/
-│       └── script.js         ← Legacy standalone script (superseded by index.html JS)
+│   └── index.html            ← Main frontend (ALL tabs, all CSS, all JS in one file)
 │
 ├── uploads/                  ← Folder where uploaded PDFs are saved
 ├── progress_db.json          ← Auto-created: stores user progress data
 ├── timetable.json            ← Auto-created: stores the weekly timetable
+├── study_plan.json           ← Auto-created: the last generated study plan
+├── requirements.txt          ← Python dependencies
+├── .env.example              ← Template for your API keys (copy to .env)
 └── README.md                 ← This file
 ```
 
@@ -137,11 +141,11 @@ This is the **heart of the application**. It creates the Flask web server and de
 
 #### Configuration
 ```python
-SERPAPI_API_KEY = "..."    # Google Search API key
-GEMINI_API_KEY  = "..."    # Google Gemini AI API key
-UPLOAD_FOLDER   = 'uploads'
+SERPAPI_API_KEY = os.getenv("SERPAPI_API_KEY", "")   # loaded from .env
+GEMINI_API_KEY  = os.getenv("GEMINI_API_KEY", "")
+ai = AIService(GEMINI_API_KEY)                        # see ai_service.py
 ```
-The two API keys are set here. The Gemini client (`client`) is initialized once at startup and reused across all routes.
+Keys are read from environment variables / the git-ignored `.env` file — never hard-code them. The AI service is created once at startup and reused across all routes.
 
 #### Progress Data Helpers
 ```python
@@ -165,33 +169,39 @@ Same pattern — reads/writes `timetable.json` which stores the weekly schedule.
 | `/get_progress` | GET | Returns progress stats from `progress_db.json` |
 | `/record_question` | POST | Increments the question counter in progress |
 | `/record_document` | POST | Increments the document counter in progress |
-| `/chat` | POST | General AI chat — tries Gemini first, falls back to SerpAPI |
-| `/chat_with_pdf` | POST | PDF-aware chat — sends PDF text as context to Gemini |
+| `/record_study_time` | POST | Heartbeat from the page: adds active study minutes and updates the streak |
+| `/chat` | POST | General AI chat (with history) — Gemini first, SerpAPI web results as fallback |
+| `/chat_with_pdf` | POST | PDF-aware chat — whole document (or retrieved excerpts) + history |
 | `/upload_pdf` | POST | Receives a PDF file and saves it to `uploads/` folder |
 | `/extract_text` | POST | Reads a PDF file and returns all its text |
 | `/get_timetable` | GET | Returns the entire timetable from `timetable.json` |
 | `/save_timetable` | POST | Saves the timetable JSON sent from the frontend |
 | `/get_recommendation` | GET | Returns smartly chosen subject based on current time + timetable |
-| `/get_routine` | POST | Generates a day-by-day study plan given days + topics |
-| `/summarize` | POST | Sends text to Gemini and returns a 3–5 sentence academic summary |
+| `/generate_plan` | POST | Smart study plan (see `routine_planner.py`); saved to `study_plan.json` |
+| `/get_plan` | GET | Returns the last generated plan |
+| `/suggest_topics` | POST | AI breaks subjects into ordered sub-topics |
+| `/get_routine` | POST | Legacy: the smart plan as one text line per day |
+| `/summarize` | POST | Detailed / key-points / exam-notes / brief summaries (map-reduce for huge documents) |
 
 #### How `/chat_with_pdf` Works
 ```
-User sends: { question: "What is photosynthesis?", context: "<pdf text here>" }
+User sends: { question, context: "<pdf text with [Page N] markers>", doc_name, history }
     ↓
-Gemini prompt:
-  "You are a study assistant. Use ONLY the following document to answer:
-   DOCUMENT: {context}
-   QUESTION: {question}"
+build_context():  ≤ 400k chars → the WHOLE document is sent
+                  larger       → BM25 picks the most relevant chunks (+ neighbours, in order)
     ↓
-Returns: { response: "Photosynthesis is..." }
+Gemini (system prompt asks for complete, detailed answers with (Page N) citations,
+        plus a "Beyond the document" section when the PDF only partly covers it)
+    ↓
+Returns: { response: "<Markdown answer>", context_mode: "full" | "retrieved" }
 ```
-The PDF text is truncated to 8000 characters to stay within Gemini's token limits.
+If an answer hits the output-token limit, `ai_service.py` automatically asks the model to continue and stitches the parts together, so answers are never cut off.
 
 #### How `/get_recommendation` Works
-1. Gets the current day (e.g. "Monday") and current time (e.g. "14:00")
+0. If a study plan exists, it returns the session running **now** (or the next one today) from the plan
+1. Otherwise gets the current day (e.g. "Monday") and current time (e.g. "14:00")
 2. Looks up today's schedule in `timetable.json`
-3. Finds the **next upcoming time slot** that hasn't passed yet
+3. Finds the slot in progress right now, or the **next upcoming time slot**
 4. Calculates how many minutes/hours until that slot
 5. Returns: `{ recommendation: "Mathematics", time: "15:00", message: "Study Mathematics today at 15:00 (in 47 min)" }`
 6. If today is done, it looks ahead to the next day that has entries
@@ -201,15 +211,13 @@ The PDF text is truncated to 8000 characters to stay within Gemini's token limit
 ### 6.2 `pdf_extraction.py` — PDF Reader
 
 ```python
-def process_pdf(file):
-    # Uses PyPDF2 to open the file stream
-    # Loops through every page
-    # Extracts text from each page
-    # Returns all text concatenated as one string
+def process_pdf(file):          # text of every page, cleaned, with "[Page N]" markers
+def build_context(text, q):     # whole text, or the BM25-retrieved relevant chunks for huge docs
+def split_sections(text, size): # page-aligned sections for map-reduce summaries
 ```
 
-**Input:** A binary file stream (from `io.BytesIO`)  
-**Output:** A plain string containing all the PDF's text
+**Input:** A binary file stream (from `io.BytesIO`)
+**Output:** Cleaned text (hyphenation fixed, whitespace normalised) with page markers so answers can cite pages
 
 This is called by the `/extract_text` route in `app.py`. The extracted text is then displayed in the Documents tab and optionally stored in the browser's memory for PDF chat.
 
@@ -217,27 +225,22 @@ This is called by the `/extract_text` route in `app.py`. The extracted text is t
 
 ### 6.3 `routine_planner.py` — Study Plan Generator
 
-```python
-def generate_routine(days_left, topics, include_dates=True):
-    # For each day from today to (today + days_left):
-    #   Picks a topic by cycling through the list (day_index % len(topics))
-    #   Formats: "📅 14 Apr 2026 → Study: Mathematics"
-    # Returns a list of strings
-```
+`build_study_plan(data)` analyses the input and builds a **time-blocked** plan instead of cycling subjects:
 
-**Input:**
-- `days_left` — integer, how many days before the exam
-- `topics` — list of subject strings e.g. `["Maths", "Physics", "Chemistry"]`
-- `include_dates` — if `True`, prefixes each line with the actual calendar date
+| Step | What the algorithm does |
+|------|-------------------------|
+| 1. Weighting | `weight = (0.6+0.2·priority) × (0.7+0.15·difficulty) × (1.7−0.2·confidence)` — important, hard, weak subjects get more time |
+| 2. Capacity | Real minutes per day from weekday/weekend hours, the study window, **timetable commitments**, a light day, exam days and exam eves |
+| 3. Demand | Time split by weight, but each subject only receives time **before its own exam date**; optional "hours needed" estimates are honoured and checked for feasibility |
+| 4. Scheduling | Daily quota = required pace (remaining need ÷ remaining time before that subject's exam) — least-laxity / earliest-deadline-first — with a staleness bonus so no subject disappears for days |
+| 5. Energy ordering | Hardest subjects go into the slots closest to your peak focus time; max 2 back-to-back sessions of one subject (interleaving) |
+| 6. Spaced repetition | Every learning day schedules active-recall reviews at +1, +3 and +7 days |
+| 7. Phases | Learning → final revision (~20% of each subject's window) → timed **mock test** before every exam |
+| 8. Topic sequencing | Sub-topics (yours or AI-suggested) are spread in order over the actual sessions; revision cycles through all of them |
 
-**Output:** A list like:
-```
-["📅 14 Apr 2026 → Study: Maths",
- "📅 15 Apr 2026 → Study: Physics",
- "📅 16 Apr 2026 → Study: Chemistry",
- "📅 17 Apr 2026 → Study: Maths",  ← cycles back
- ...]
-```
+**Output:** `{ summary, subjects (hours/share/reasons), insights, warnings, days: [{date, phase, notes, events, sessions: [{start, end, kind, subject, label}]}] }`
+
+`generate_routine(days_left, topics)` is kept for backwards compatibility and returns one text line per day.
 
 ---
 
@@ -348,16 +351,16 @@ Returns the main HTML page.
 ---
 
 ### `POST /chat`
-**Body:** `{ "question": "What is Newton's second law?" }`  
+**Body:** `{ "question": "What is Newton's second law?", "history": [{ "role": "user"|"ai", "text": "..." }] }`  
 **Returns:** `{ "response": "Newton's second law states F = ma..." }`  
 Uses Gemini AI first; falls back to SerpAPI Google Search if Gemini is unavailable.
 
 ---
 
 ### `POST /chat_with_pdf`
-**Body:** `{ "question": "Summarize chapter 3", "context": "<extracted pdf text>" }`  
-**Returns:** `{ "response": "Chapter 3 covers..." }`  
-Gemini AI answers based only on the provided PDF context.
+**Body:** `{ "question": "Summarize chapter 3", "context": "<extracted pdf text>", "doc_name": "notes.pdf", "history": [] }`
+**Returns:** `{ "response": "Chapter 3 covers... (Page 12)", "context_mode": "full" }`
+Gemini answers from the document, citing pages, and clearly labels any extra general knowledge.
 
 ---
 
@@ -369,13 +372,14 @@ Gemini AI answers based only on the provided PDF context.
 
 ### `POST /extract_text`
 **Body:** `multipart/form-data` with a `file` field  
-**Returns:** `{ "text": "Full extracted text from the PDF..." }`
+**Returns:** `{ "text": "[Page 1]\n...", "stats": { "pages": 21, "words": 5245, "characters": 32169, "mode": "full" } }`
 
 ---
 
 ### `POST /summarize`
-**Body:** `{ "text": "Long academic text here..." }`  
-**Returns:** `{ "summary": "3 to 5 sentence summary..." }`
+**Body:** `{ "text": "Long academic text here...", "mode": "detailed" | "key_points" | "exam_notes" | "brief" }`
+**Returns:** `{ "summary": "<Markdown summary>", "mode": "detailed" }`
+Detailed summaries scale with the document (≈18% of its length, 300–3500 words).
 
 ---
 
@@ -409,19 +413,26 @@ Gemini AI answers based only on the provided PDF context.
 
 ---
 
-### `POST /get_routine`
-**Body:** `{ "days_left": 7, "topics": ["Maths", "Physics", "Chemistry"] }`  
-**Returns:**
+### `POST /generate_plan`
+**Body:**
 ```json
 {
-  "routine": [
-    "📅 14 Apr 2026 → Study: Maths",
-    "📅 15 Apr 2026 → Study: Physics",
-    "📅 16 Apr 2026 → Study: Chemistry",
-    ...
+  "exam_name": "Semester Finals", "exam_date": "2026-11-20",   // or "days_left": 14
+  "daily_hours": 4, "weekend_hours": 6, "peak_time": "morning",
+  "window_start": "08:00", "window_end": "22:00",
+  "session_minutes": 50, "break_minutes": 10, "light_day": "Sunday",
+  "respect_timetable": true, "ai_topics": true,
+  "subjects": [
+    { "name": "Maths", "priority": 5, "difficulty": 4, "confidence": 2,
+      "topics": "Limits; Derivatives; Integrals", "exam_date": null, "hours": null }
   ]
 }
 ```
+**Returns:** the structured plan (see `routine_planner.py`).
+
+### `POST /get_routine` (legacy)
+**Body:** `{ "days_left": 7, "topics": ["Maths", "Physics", "Chemistry"] }`
+**Returns:** `{ "routine": ["📅 Thu, 05 Nov 2026 → 08:00 - 08:50 Maths (...) | ...", ...], "plan": {...} }`
 
 ---
 
@@ -462,7 +473,7 @@ Activate it:
 
 ### Step 3: Install Dependencies
 ```bash
-pip install flask google-genai google-search-results PyPDF2 pyttsx3
+pip install -r requirements.txt
 ```
 
 Full list of packages:
@@ -476,11 +487,12 @@ Full list of packages:
 | pyttsx3 | `pip install pyttsx3` |
 
 ### Step 4: Set Your API Keys
-Open `app.py` and replace the keys at the top:
-```python
-SERPAPI_API_KEY = "your_serpapi_key_here"
-GEMINI_API_KEY  = "your_gemini_key_here"
+Copy `.env.example` to `.env` and fill in your keys (`.env` is git-ignored):
 ```
+GEMINI_API_KEY=your_gemini_key_here
+SERPAPI_API_KEY=your_serpapi_key_here
+```
+Optional: `GEMINI_MODEL` (default `gemini-3.5-flash`) and `GEMINI_FALLBACK_MODELS` let you switch models without touching code.
 See [Section 11](#11-api-keys--where-to-get-them) for how to get these keys.
 
 ---
@@ -533,7 +545,9 @@ This is the default tab when you open the app.
 - **Clear Chat** — wipes the chat history
 
 **Today's Recommendation (right sidebar):**  
-Shows which subject you should be studying right now, based on your timetable.
+Shows which subject you should be studying right now — from today's study plan if you have one, otherwise from your timetable.
+
+AI answers are rendered as formatted Markdown and are **complete and detailed** (follow-up questions keep the conversation context).
 
 ---
 
@@ -550,12 +564,12 @@ Shows which subject you should be studying right now, based on your timetable.
 3. This text is also stored in the browser's memory for PDF chat
 
 **Summarizing:**
-1. After extracting, click **Summarize**
-2. Gemini AI generates a 3–5 sentence summary of the document
-3. The summary replaces the extracted text in the display box
+1. After extracting, pick a **Summary style** (Detailed, Key points, Exam notes, Brief)
+2. Click **Summarize** — the whole document is read (huge documents are summarised section by section, then merged)
+3. The formatted summary is shown; use **Show extracted text** to go back, or **Download summary** (`.md`)
 
 **Other actions:**
-- **Read Aloud** — reads the extracted text aloud (first 3000 chars)
+- **Read Aloud** — reads the summary (if shown) or the extracted text aloud
 - **Download** — downloads the raw extracted text as a `.txt` file
 - **Chat with PDF** — instantly switches to Chat tab with PDF mode turned ON
 
@@ -591,19 +605,21 @@ The timetable is a visual **Mon–Sun grid with time slots from 6 AM to 10 PM**.
 
 ### 10.4 Study Plan Tab
 
-**Generating a Plan:**
-1. Fill in **Days Until Exam** (e.g. `14`)
-2. Fill in **Exam / Goal Name** (e.g. `Physics Final`)
-3. Fill in **Subjects / Topics** as comma-separated values:
-   ```
-   Mechanics, Thermodynamics, Optics, Electromagnetism
-   ```
-4. Click **Generate Plan**
-5. Each day gets a card showing the subject to study that day and the calendar date
-6. Topics cycle automatically — so if you have 14 days and 4 topics, each topic gets 3–4 days
+**Generating a Smart Plan:**
+1. Enter the **exam date** (or days until the exam), your weekday/weekend **study hours**, **best focus time**, study window, session length and an optional **light day**
+2. Add each **subject** with its **priority** (exam weightage), **difficulty**, and your **confidence**. Optionally: its own exam date (if earlier), estimated hours, and topics in study order — or click **AI: suggest topics**
+3. Keep **Avoid my weekly timetable commitments** ticked so classes in your timetable are never double-booked
+4. Click **Generate Smart Plan**
+
+**What you get:**
+- Stats (study days, total hours, sessions, spaced reviews, mock tests) and a **time-allocation chart** with reasons
+- **Insights & warnings** (e.g. "Maths gets 45% — high priority, low confidence", or "your estimates exceed the available time")
+- A day-by-day, **time-blocked** schedule: Learn / Revise / Review / Drill / Mock-test sessions with exact times and topics
+- Click a session to mark it **done** ✓
+- **Add next 7 days to Timetable**, **Export to calendar (.ics)**, or **Download (.txt)**
 
 **Get Recommendation:**
-The right sidebar shows which subject to study **right now**, fetched from your timetable.
+The right sidebar shows which session to study **right now**, taken from the plan (or your timetable).
 
 ---
 
@@ -620,7 +636,7 @@ Displays 4 live statistics pulled from `progress_db.json`:
 
 Click **Refresh Stats** to pull the latest data from the server.
 
-> **Note:** Study time and streak currently need to be updated manually in `progress_db.json`. Document and question counts are updated automatically as you use the app.
+> **Note:** Everything is automatic. Study time counts minutes while the app is open and you are active (no idle time); the streak counts consecutive days with any activity.
 
 ---
 
@@ -630,7 +646,7 @@ Click **Refresh Stats** to pull the latest data from the server.
 1. Go to [https://aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)
 2. Sign in with your Google account
 3. Click **Create API Key**
-4. Copy the key and paste it as `GEMINI_API_KEY` in `app.py`
+4. Copy the key and put it in `.env` as `GEMINI_API_KEY=...`
 
 The free tier provides generous usage limits suitable for personal study use.
 
@@ -638,7 +654,7 @@ The free tier provides generous usage limits suitable for personal study use.
 1. Go to [https://serpapi.com](https://serpapi.com)
 2. Sign up for a free account
 3. Go to your Dashboard → API Key
-4. Copy the key and paste it as `SERPAPI_API_KEY` in `app.py`
+4. Copy the key and put it in `.env` as `SERPAPI_API_KEY=...`
 
 The free tier gives 100 searches per month.
 
@@ -655,14 +671,19 @@ Auto-created on first run. Structure:
 ```json
 {
   "user_id_1": {
-    "study_time": "0h 0m",
+    "study_time": "2h 5m",
+    "study_minutes": 125,
     "documents": 3,
     "questions": 12,
-    "streak": "5 days"
+    "streak": "5 days",
+    "active_days": ["2026-11-01", "2026-11-02"]
   }
 }
 ```
 You can manually edit this file to reset or adjust your stats.
+
+### `study_plan.json`
+The last generated smart plan (plus the form input, so it is restored when you reopen the app).
 
 ### `timetable.json`
 Created when you click "Save Timetable". Structure:
@@ -689,11 +710,12 @@ All uploaded PDFs are saved here. You can delete files from this folder manually
 ### ❌ "ModuleNotFoundError: No module named 'flask'"
 You haven't installed the dependencies. Run:
 ```bash
-pip install flask google-genai google-search-results PyPDF2 pyttsx3
+pip install -r requirements.txt
 ```
 
-### ❌ "AI service not initialized"
-Your Gemini API key is missing or invalid. Open `app.py` and check `GEMINI_API_KEY`.  
+### ❌ "AI service is not configured" / AI errors
+Your Gemini API key is missing or invalid. Check `GEMINI_API_KEY` in `.env`.
+If you see `404 ... model is no longer available`, set a current model in `.env`, e.g. `GEMINI_MODEL=gemini-3.5-flash`.  
 Get a valid key from [aistudio.google.com](https://aistudio.google.com/app/apikey).
 
 ### ❌ PDF extraction returns empty text
@@ -729,11 +751,11 @@ Here are features that could be added to make StudyBuddy even better:
 
 - [ ] **User Authentication** — Login system so multiple students can have separate progress/timetables
 - [ ] **Pomodoro Timer** — Built-in 25/5 minute study-break timer
-- [ ] **Flashcard Generator** — Auto-generate flashcards from extracted PDF text using Gemini
+- [x] **Flashcard Generator** — "Exam notes" summary style includes flashcards and practice Q&A
 - [ ] **Quiz Mode** — AI-generated MCQs from your uploaded PDF
 - [ ] **Multi-PDF Support** — Chat with multiple documents at once
 - [ ] **Push Notifications** — Browser notifications when a study session is about to start
-- [ ] **Study Time Tracker** — Auto-track actual time spent using the app
+- [x] **Study Time Tracker** — Auto-tracks active time spent using the app
 - [ ] **PYQ Integration** — Upload previous year papers and auto-highlight repeated topics
 - [ ] **Export to PDF** — Export study plan and timetable as a printable PDF
 - [ ] **Mobile App** — React Native wrapper for iOS/Android
@@ -743,7 +765,7 @@ Here are features that could be added to make StudyBuddy even better:
 ## 👨‍💻 Author
 
 Built with ❤️ as an AI-powered study productivity tool. Powered by:
-- **Google Gemini 2.5 Flash** for AI intelligence
+- **Google Gemini** (configurable model, default `gemini-3.5-flash`) for AI intelligence
 - **Flask** for the web server
 - **PyPDF2** for document processing
 
